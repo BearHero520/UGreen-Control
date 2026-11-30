@@ -13,16 +13,21 @@ WORK = ROOT / '.work-almighty-release/idx6012'
 
 
 def main():
+    default_bin = ROOT / 'App.Native.UGreenLED/app/server/bin/ugreen_leds_cli.compat'
+    if not default_bin.exists():
+        default_bin = WORK / 'led-build/ugreen_leds_cli'
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--binary', type=Path, default=WORK / 'led-build/ugreen_leds_cli')
+    parser.add_argument('--binary', type=Path, default=default_bin)
     args = parser.parse_args()
+    WORK.mkdir(parents=True, exist_ok=True)
     runner = [sys.executable, str(UPSTREAM / 'tools/testing/run_linux.py'),
               '--runtime-root', str(UPSTREAM / 'firmware-inbox/work/almighty-tools')]
     outputs = []
     cases = [
         ('Default string', 'iDX6011_iDX6012 V3.0 241112', 5, 'i2c-dev is unavailable'),
         ('iDX6012', 'iDX6011_iDX6012 V3.0 241112', 5, 'i2c-dev is unavailable'),
-        ('Default string', 'iDX6011_iDX6012 V3.1 241112', 3, 'no LED protocol profile'),
+        ('Default string', 'iDX6011_iDX6012 V3.1 241112', 5, 'i2c-dev is unavailable'),
+        ('Default string', 'iDX6011_iDX6012 V3.0 241112-extra', 3, 'no LED protocol profile'),
         ('Default string', 'unrelated', 3, 'no LED protocol profile'),
         ('iDX6012-other', 'iDX6011_iDX6012 V3.0 241112', 3, 'no LED protocol profile'),
         ('DXP2800', 'EM_DXP2800_V1.0.26', 5, 'i2c-dev is unavailable'),

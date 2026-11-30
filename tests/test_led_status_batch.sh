@@ -45,6 +45,17 @@ if led_set_color disk1 10 20 30 64; then fail 'failed write must propagate'; fi
 unset MOCK_BUSY
 led_set_color disk1 10 20 30 64
 [[ "$(tail -n 1 "$CLI_LOG")" == *'-color 10 20 30 -brightness 64 -on --force --apply' ]] || fail 'write would remain a dry run'
+PROFILE=dx4600
+led_clear_cache
+before=$(wc -l < "$CLI_LOG")
+led_set_batch_off power netdev disk1 disk2 disk3 disk4
+[[ $(wc -l < "$CLI_LOG") == "$((before + 1))" ]] || fail 'batch off must make one CLI call'
+[[ "$(tail -n 1 "$CLI_LOG")" == 'power netdev disk1 disk2 disk3 disk4 -off --force --apply' ]] || fail 'wrong batch off arguments'
+led_set_batch_off power netdev disk1 disk2 disk3 disk4
+[[ $(wc -l < "$CLI_LOG") == "$((before + 1))" ]] || fail 'cached batch off should make zero CLI calls'
+led_set_batch_color 12 34 56 80 power netdev disk1 disk2
+[[ $(wc -l < "$CLI_LOG") == "$((before + 2))" ]] || fail 'batch color must make one CLI call'
+[[ "$(tail -n 1 "$CLI_LOG")" == 'power netdev disk1 disk2 -color 12 34 56 -brightness 80 -on --force --apply' ]] || fail 'wrong batch color arguments'
 PROFILE=dxp480t_plus
 before=$(wc -l < "$CLI_LOG")
 led_write_cached_state power 'power26,white,steady'

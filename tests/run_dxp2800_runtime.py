@@ -26,12 +26,16 @@ def main():
         env = dict(os.environ, UGREENCTL_TEST_VM_DMI='DXP2800', UGREENCTL_TEST_VM_DMI_VERSION=version)
         result = subprocess.run([*base, str(runtime / 'test-runtime'), *args], env=env, capture_output=True, text=True)
         outputs.append(result.stdout + result.stderr); result.check_returncode()
-    # Production LED binary must select EM26, then fail because this VM has no
-    # I2C devices. The unlisted EM27 must fail at profile selection instead.
+    # Production LED binary must select EM_DXP2800_V1.0.x, then fail because this VM has no
+    # I2C devices. Malformed suffixes must fail at profile selection instead.
+    led_elf = server / 'bin/ugreen_leds_cli.compat'
+    if not led_elf.exists():
+        led_elf = server / 'bin/ugreen_leds_cli'
     for version, code, marker in [('EM_DXP2800_V1.0.26', 5, 'i2c-dev is unavailable'),
-                                  ('EM_DXP2800_V1.0.27', 3, 'no LED protocol profile')]:
+                                  ('EM_DXP2800_V1.0.27', 5, 'i2c-dev is unavailable'),
+                                  ('EM_DXP2800_V1.0.26-extra', 3, 'no LED protocol profile')]:
         env = dict(os.environ, UGREENCTL_TEST_VM_DMI='DXP2800', UGREENCTL_TEST_VM_DMI_VERSION=version)
-        result = subprocess.run([*base, str(server / 'bin/ugreen_leds_cli'), 'power', 'netdev', 'disk1', 'disk2', '-status'],
+        result = subprocess.run([*base, str(led_elf), 'power', 'netdev', 'disk1', 'disk2', '-status'],
                                 env=env, capture_output=True, text=True)
         outputs.append(result.stdout + result.stderr)
         if result.returncode != code or marker not in outputs[-1]:

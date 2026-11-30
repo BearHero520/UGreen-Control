@@ -20,6 +20,7 @@ ugreen_resolve_runtime() {
 EOF
 cat > "$SERVER_DIR/lib/settings.sh" <<'EOF'
 settings_init() { :; }
+settings_migrate_compat() { :; }
 settings_set() { :; }
 settings_get() { printf '%s\n' "${4:-}"; }
 EOF

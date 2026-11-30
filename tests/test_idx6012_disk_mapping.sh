@@ -66,4 +66,7 @@ if disk_refresh_mapping "$SETTINGS_FILE"; then
     exit 1
 fi
 [[ ${DISK_LED_MAP[/dev/sdc]} == disk1 && ${DISK_LED_MAP[/dev/sdb]} == disk6 ]]
+DISK_LED_MAP=()
+disk_load_mapping_from_settings "$SETTINGS_FILE"
+[[ ${DISK_LED_MAP[/dev/sdc]} == disk1 && ${DISK_LED_MAP[/dev/sdb]} == disk6 ]]
 echo 'iDX6012 sparse SSD, six-bay upstream TSV routing and empty-map preservation passed'

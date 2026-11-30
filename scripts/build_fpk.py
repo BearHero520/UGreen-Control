@@ -96,17 +96,41 @@ def is_executable(relative: Path, *, command_tree: bool) -> bool:
     }
 
 
+def should_exclude_app_path(relative: Path) -> bool:
+    posix = relative.as_posix()
+    if posix.startswith("server/vendor/"):
+        return posix not in {
+            "server/vendor",
+            "server/vendor/UGREEN-NAS-Hardware",
+            "server/vendor/UGREEN-NAS-Hardware/LICENSE",
+        }
+    if posix.startswith("server/lib/ugreenctl/upstream/"):
+        return posix not in {
+            "server/lib/ugreenctl/upstream",
+            "server/lib/ugreenctl/upstream/docs",
+            "server/lib/ugreenctl/upstream/docs/FAN_CURVE.md",
+            "server/lib/ugreenctl/upstream/models",
+            "server/lib/ugreenctl/upstream/models/dxp4800gt-fan-curve.json",
+        }
+    if posix == "www/vendor" or posix.startswith("www/vendor/"):
+        return True
+    return False
+
+
 def add_tree(
     archive: tarfile.TarFile,
     source: Path,
     *,
     prefix: str = "",
     command_tree: bool = False,
+    filter_app: bool = False,
     epoch: int,
 ) -> None:
     for path in sorted(source.rglob("*"), key=lambda item: item.as_posix()):
         relative = path.relative_to(source)
         if ".git" in relative.parts:
+            continue
+        if filter_app and should_exclude_app_path(relative):
             continue
         arcname = "/".join(part for part in (prefix, relative.as_posix()) if part)
         if path.is_symlink():
@@ -283,7 +307,9 @@ def build(output_dir: Path, expected_version: str | None) -> list[Path]:
         app_tgz = Path(temp_dir) / "app.tgz"
 
         def write_app(archive: tarfile.TarFile) -> None:
-            add_tree(archive, PROJECT / "app", epoch=epoch)
+            add_tree(archive, PROJECT / "app", filter_app=True, epoch=epoch)
+            if (ROOT / "README.md").is_file():
+                add_bytes(archive, "README.md", normalized_bytes(ROOT / "README.md"), mode=0o600, epoch=epoch)
 
         write_gzip_tar(app_tgz, write_app, epoch=epoch)
         app_data = app_tgz.read_bytes()
