@@ -398,6 +398,23 @@ about_readme_json() {
     fi
 
     if [[ -z "$content" ]]; then
+        local local_readme
+        for local_readme in \
+            "${APP_ROOT}/README.md" \
+            "${APP_ROOT}/target/README.md" \
+            "${SERVER_DIR}/../../README.md" \
+            "${SERVER_DIR}/../../../README.md"; do
+            if [[ -r "$local_readme" ]]; then
+                content=$(cat "$local_readme" 2>/dev/null || true)
+                if [[ -n "$content" ]]; then
+                    cached=true
+                    break
+                fi
+            fi
+        done
+    fi
+
+    if [[ -z "$content" ]]; then
         printf '{"ok":false,"reachable":false,"source_url":"%s","error":"无法从 GitHub 获取 README.md"}' \
             "$(json_str "$ABOUT_README_SOURCE_URL")"
         return
@@ -866,6 +883,33 @@ case "$API_PATH" in
     /hardware/status)
         hardware_status_json
         ;;
+    /hardware/reprobe)
+        if [[ "$REQUEST_METHOD" != "POST" ]]; then
+            echo '{"ok":false,"error":"method not allowed"}'
+        else
+            _HW_UPSTREAM_CACHE_KEY=""
+            _HW_UPSTREAM_CACHE_VAL=""
+            led_backend_reset
+            led_clear_cache 2>/dev/null || true
+            ensure_led_backend >/dev/null 2>&1 || true
+            reprobe_backend=$(led_backend_name)
+            if [[ "$(disk_mapping_mode "$SETTINGS_FILE")" == "auto" ]]; then
+                disk_refresh_mapping "$SETTINGS_FILE" >/dev/null 2>&1 || \
+                    disk_load_mapping_from_settings "$SETTINGS_FILE" >/dev/null 2>&1 || true
+            else
+                disk_load_mapping_from_settings "$SETTINGS_FILE" >/dev/null 2>&1 || true
+            fi
+            rm -f "$DISK_STATUS_FILE" 2>/dev/null || true
+            if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+                kill -HUP "$(cat "$PID_FILE")" 2>/dev/null || true
+            fi
+            reprobe_disks=${#DISK_LED_MAP[@]}
+            ugreen_log_info "hardware.reprobed" "已重新探测硬件控制后端与盘位映射" \
+                "backend=$reprobe_backend" "disk_count=$reprobe_disks"
+            printf '{"ok":true,"backend_active":"%s","disk_count":%s,"message":"硬件重探测完成（后端：%s，已映射 %s 块硬盘）"}' \
+                "$(json_str "$reprobe_backend")" "$reprobe_disks" "$(json_str "$reprobe_backend")" "$reprobe_disks"
+        fi
+        ;;
     /bios/status)
         bios_status_json
         ;;
@@ -1021,28 +1065,36 @@ case "$API_PATH" in
         disk_load_mapping_from_settings "$SETTINGS_FILE" 2>/dev/null || DISK_LED_MAP=()
         printf '{"ok":true,"mapping":['
         first=1
-        declare -A displayed_disks=()
+        declare -A displayed_disks=() st_led=() st_state=() st_r=() st_w=() st_t=() st_u=()
         if runtime_file_fresh "$DISK_STATUS_FILE" 90; then
             while IFS='|' read -r dev led state read_kbps write_kbps total_kbps updated; do
-                # Remapping or hotplug can invalidate the daemon's old slot.
-                [[ -n "$dev" && -n "$led" && "${DISK_LED_MAP[$dev]:-}" == "$led" ]] || continue
-                [[ $first -eq 0 ]] && printf ','
-                first=0
-                displayed_disks["$dev"]=1
-                printf '{"device":"%s","led":"%s","state":"%s","read_kbps":%s,"write_kbps":%s,"total_kbps":%s,"updated_at":%s,"transport":"%s","slot_name":"%s"}' \
-                    "$(json_str "$dev")" "$(json_str "$led")" "$state" "${read_kbps:-0}" "${write_kbps:-0}" "${total_kbps:-0}" "${updated:-0}" \
-                    "${DISK_MAP_INTERFACE[$dev]:-}" "${DISK_MAP_SLOT[$dev]:-}"
+                [[ -n "$dev" ]] || continue
+                st_led["$dev"]="$led"
+                st_state["$dev"]="$state"
+                st_r["$dev"]="${read_kbps:-0}"
+                st_w["$dev"]="${write_kbps:-0}"
+                st_t["$dev"]="${total_kbps:-0}"
+                st_u["$dev"]="${updated:-0}"
             done < "$DISK_STATUS_FILE"
         fi
-        for dev in "${!DISK_LED_MAP[@]}"; do
-            [[ -z "${displayed_disks[$dev]:-}" ]] || continue
-            led="${DISK_LED_MAP[$dev]}"
+        while IFS='|' read -r dev led; do
+            [[ -n "$dev" && -n "$led" && -z "${displayed_disks[$dev]:-}" ]] || continue
             [[ $first -eq 0 ]] && printf ','
             first=0
             displayed_disks["$dev"]=1
-            printf '{"device":"%s","led":"%s","state":"unknown","read_kbps":0,"write_kbps":0,"total_kbps":0,"transport":"%s","slot_name":"%s"}' \
-                "$(json_str "$dev")" "$(json_str "$led")" "${DISK_MAP_INTERFACE[$dev]:-}" "${DISK_MAP_SLOT[$dev]:-}"
-        done
+            if [[ -n "${st_state[$dev]:-}" && "${st_led[$dev]:-}" == "$led" ]]; then
+                printf '{"device":"%s","led":"%s","state":"%s","read_kbps":%s,"write_kbps":%s,"total_kbps":%s,"updated_at":%s,"transport":"%s","slot_name":"%s","mapping_source":"%s"}' \
+                    "$(json_str "$dev")" "$(json_str "$led")" "${st_state[$dev]}" "${st_r[$dev]:-0}" "${st_w[$dev]:-0}" "${st_t[$dev]:-0}" "${st_u[$dev]:-0}" \
+                    "${DISK_MAP_INTERFACE[$dev]:-}" "${DISK_MAP_SLOT[$dev]:-}" "$(json_str "${DISK_MAP_SOURCE[$dev]:-}")"
+            else
+                printf '{"device":"%s","led":"%s","state":"unknown","read_kbps":0,"write_kbps":0,"total_kbps":0,"transport":"%s","slot_name":"%s","mapping_source":"%s"}' \
+                    "$(json_str "$dev")" "$(json_str "$led")" "${DISK_MAP_INTERFACE[$dev]:-}" "${DISK_MAP_SLOT[$dev]:-}" "$(json_str "${DISK_MAP_SOURCE[$dev]:-}")"
+            fi
+        done < <(
+            for dev in "${!DISK_LED_MAP[@]}"; do
+                printf '%s|%s\n' "$dev" "${DISK_LED_MAP[$dev]}"
+            done | sort -t'|' -k2,2V -k1,1V
+        )
         # Inventory visibility is independent of whether a physical LED slot
         # is known. A known internal NVMe slot can have no independent LED.
         while IFS='|' read -r dev hctl serial model size transport; do
@@ -1050,8 +1102,16 @@ case "$API_PATH" in
             [[ $first -eq 0 ]] && printf ','
             first=0
             displayed_disks["$dev"]=1
-            printf '{"device":"%s","led":"","state":"unknown","mapped":false,"transport":"%s","model":"%s","slot_name":"%s","read_kbps":0,"write_kbps":0}' \
-                "$(json_str "$dev")" "$(json_str "${DISK_MAP_INTERFACE[$dev]:-$transport}")" "$(json_str "$model")" "${DISK_MAP_SLOT[$dev]:-}"
+            inv_state="unknown"
+            inv_r=0
+            inv_w=0
+            if [[ -n "${st_state[$dev]:-}" && -z "${st_led[$dev]:-}" ]]; then
+                inv_state="${st_state[$dev]}"
+                inv_r="${st_r[$dev]:-0}"
+                inv_w="${st_w[$dev]:-0}"
+            fi
+            printf '{"device":"%s","led":"","state":"%s","mapped":false,"transport":"%s","model":"%s","slot_name":"%s","read_kbps":%s,"write_kbps":%s}' \
+                "$(json_str "$dev")" "$inv_state" "$(json_str "${DISK_MAP_INTERFACE[$dev]:-$transport}")" "$(json_str "$model")" "${DISK_MAP_SLOT[$dev]:-}" "$inv_r" "$inv_w"
         done < <(disk_inventory_rows)
         printf ']}'
         ;;
@@ -1098,7 +1158,9 @@ case "$API_PATH" in
             led_clear_cache 2>/dev/null
             mode_apply_rc=0
             mode_apply_output=""
-            if [[ ! -f "$PID_FILE" ]] || ! kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+            if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+                kill -USR1 "$(cat "$PID_FILE")" 2>/dev/null || true
+            else
                 if mode_apply_output=$(bash "${SERVER_DIR}/led_daemon.sh" once 2>&1); then :; else mode_apply_rc=$?; fi
             fi
             if [[ "$mode_apply_rc" -eq 0 ]]; then
@@ -1151,13 +1213,13 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"method not allowed"}'
         elif ! hardware_power26_controller; then
             echo '{"ok":false,"error":"current model does not use the N76 backend"}'
-        elif [[ ! "$color" =~ ^(preserve)$ || ! "$effect" =~ ^(steady|fast|slow|network|off)$ || ! "$threshold" =~ ^[0-9]+$ ]] || \
+        elif [[ ! "$color" =~ ^(preserve|white|orange)$ || ! "$effect" =~ ^(steady|fast|slow|network|off)$ || ! "$threshold" =~ ^[0-9]+$ ]] || \
             (( threshold < 1 || threshold > 1048576 )); then
             echo '{"ok":false,"error":"invalid power light parameters"}'
-        elif ! ensure_led_backend || [[ "$LED_BACKEND_ACTIVE" != "cli" ]]; then
+        elif ! ensure_led_backend || [[ "$LED_BACKEND_ACTIVE" != "cli" && "$LED_BACKEND_ACTIVE" != "n76-direct" ]]; then
             printf '{"ok":false,"error":"%s"}' "$(json_str "${LED_LAST_ERROR:-N76 backend unavailable}")"
         else
-            led_clear_cache 2>/dev/null
+            rm -f "$LED_API_CACHE_DIR"/*.state 2>/dev/null || true
             command_effect="$effect"
             [[ "$command_effect" == "network" ]] && command_effect=steady
             if led_set_power26_effect "$color" "$command_effect"; then
@@ -1177,7 +1239,7 @@ case "$API_PATH" in
                     mode=on
                 fi
                 if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-                    kill -HUP "$(cat "$PID_FILE")" 2>/dev/null || true
+                    kill -USR1 "$(cat "$PID_FILE")" 2>/dev/null || true
                 fi
                 if [[ "$effect" == "off" ]]; then
                     printf '{"ok":true,"mode":"off","color":"%s","effect":"off","message":"电源灯已关闭"}' "$color"

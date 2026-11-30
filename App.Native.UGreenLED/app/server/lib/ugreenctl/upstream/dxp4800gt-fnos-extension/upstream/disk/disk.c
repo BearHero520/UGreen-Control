@@ -331,15 +331,52 @@ struct single_sata_profile {
     const char *source;
 };
 
+static bool valid_dxp2800_em_bios(const char *v)
+{
+    unsigned int dots = 0;
+    if (!v || strncmp(v, "EM_DXP2800_V", 12) != 0)
+        return false;
+    v += 12;
+    if (!isdigit((unsigned char)*v))
+        return false;
+    for (; *v; ++v) {
+        if (*v == '.') {
+            if (!dots && *(v - 1) == 'V') return false;
+            if (!isdigit((unsigned char)*(v + 1))) return false;
+            ++dots;
+        } else if (!isdigit((unsigned char)*v)) {
+            return false;
+        }
+    }
+    return dots >= 1 && dots <= 3;
+}
+
+static bool valid_dxp2800_v1_bios(const char *v)
+{
+    size_t i;
+    if (!v || strncmp(v, "DXP2800 V1.", 11) != 0)
+        return false;
+    v += 11;
+    if (!isdigit((unsigned char)*v))
+        return false;
+    while (isdigit((unsigned char)*v))
+        ++v;
+    if (*v != ' ')
+        return false;
+    ++v;
+    for (i = 0; i < 6; ++i)
+        if (!isdigit((unsigned char)v[i]))
+            return false;
+    return v[6] == '\0';
+}
+
 static const struct single_sata_profile *single_sata_profile_find(const char *root,
                                                                  const char *model)
 {
     static const struct single_sata_profile single_profiles[] = {
         {"DXP4800 Plus", NULL, 0x1b21, 0x1164, 4, "firmware-asm1164-topology"},
         {"DXP4800 Pro", NULL, 0x1b21, 0x1164, 4, "firmware-asm1164-topology"},
-        {"DXP2800", "EM_DXP2800_V1.0.24", 0x8086, 0x54d3, 2, "firmware-intel-ahci-topology"},
-        {"DXP2800", "EM_DXP2800_V1.0.26", 0x8086, 0x54d3, 2, "firmware-intel-ahci-topology"},
-        {"DXP2800", "DXP2800 V1.2 251215", 0x8086, 0x54d3, 2, "firmware-intel-ahci-topology"}
+        {"DXP2800", "DXP2800-SERIES", 0x8086, 0x54d3, 2, "firmware-intel-ahci-topology"}
     };
     size_t i;
     for (i = 0; i < sizeof(single_profiles) / sizeof(single_profiles[0]); ++i) {
@@ -349,7 +386,8 @@ static const struct single_sata_profile *single_sata_profile_find(const char *ro
             continue;
         if (profile->product_version) {
             snprintf(path, sizeof(path), "%s/class/dmi/id/product_version", root);
-            if (read_text(path, version, sizeof(version)) || strcmp(version, profile->product_version))
+            if (read_text(path, version, sizeof(version)) ||
+                (!valid_dxp2800_em_bios(version) && !valid_dxp2800_v1_bios(version)))
                 continue;
         }
         return profile;
@@ -1059,15 +1097,34 @@ static unsigned int firmware_arm_ata_index(const char *root, const char *model,
            pci_ports == (four ? 3U : 0U) ? result : 0;
 }
 
+static bool is_two_port_secondary_sata(unsigned int vendor, unsigned int device)
+{
+    return (vendor == 0x1b21 && (device == 0x0612 || device == 0x1062)) ||
+           (vendor == 0x1b4b && (device == 0x9215 || device == 0x9170 || device == 0x9125)) ||
+           (vendor == 0x197b && device == 0x0582);
+}
+
+static bool is_four_port_secondary_sata(unsigned int vendor, unsigned int device)
+{
+    return (vendor == 0x1b4b && (device == 0x9215 || device == 0x9235)) ||
+           (vendor == 0x1b21 && (device == 0x1164 || device == 0x1064)) ||
+           (vendor == 0x197b && device == 0x0585);
+}
+
+static bool is_asmedia_four_port_sata(unsigned int vendor, unsigned int device)
+{
+    return vendor == 0x1b21 && (device == 0x1164 || device == 0x1064);
+}
+
 static unsigned int eight_bay_bridge_role(const char *root, const char *resolved,
                                           unsigned int *family, unsigned int *bridge_device)
 {
-    static const char *const root_ports[2] = {
-        "/devices/pci0000:00/0000:00:1d.0",
-        "/devices/pci0000:00/0000:00:1d.2"
+    static const struct { const char *ports[2]; unsigned int family; } root_groups[2] = {
+        {{"/devices/pci0000:00/0000:00:1d.0", "/devices/pci0000:00/0000:00:1d.2"}, 3},
+        {{"/devices/pci0000:00/0000:00:1c.4", "/devices/pci0000:00/0000:00:1c.6"}, 4}
     };
     const char *relative;
-    unsigned int i;
+    unsigned int g, i;
     *family = 0;
     *bridge_device = 0;
     if (bridge_matches(resolved, "8086:51b0")) { *family = 1; *bridge_device = 0x51b0; return 1; }
@@ -1077,27 +1134,29 @@ static unsigned int eight_bay_bridge_role(const char *root, const char *resolved
     if (strncmp(resolved, root, strlen(root)) != 0)
         return 0;
     relative = resolved + strlen(root);
-    for (i = 0; i < 2; ++i) {
-        size_t prefix_len = strlen(root_ports[i]);
-        char bridge_path[PATH_MAX], attr_path[PATH_MAX];
-        unsigned int vendor = 0, device = 0, class_code = 0;
-        if (strncmp(relative, root_ports[i], prefix_len) != 0 || relative[prefix_len] != '/')
-            continue;
-        if (snprintf(bridge_path, sizeof(bridge_path), "%s%s", root, root_ports[i]) >= (int)sizeof(bridge_path))
-            return 0;
-        snprintf(attr_path, sizeof(attr_path), "%s/vendor", bridge_path);
-        if (read_hex(attr_path, &vendor) || vendor != 0x8086)
-            return 0;
-        snprintf(attr_path, sizeof(attr_path), "%s/class", bridge_path);
-        if (read_hex(attr_path, &class_code) || (class_code >> 8) != 0x0604)
-            return 0;
-        snprintf(attr_path, sizeof(attr_path), "%s/device", bridge_path);
-        if (read_hex(attr_path, &device) || !device)
-            return 0;
-        *family = 3;
-        *bridge_device = device;
-        return i + 1;
-    }
+    for (g = 0; g < 2; ++g)
+        for (i = 0; i < 2; ++i) {
+            const char *port_prefix = root_groups[g].ports[i];
+            size_t prefix_len = strlen(port_prefix);
+            char bridge_path[PATH_MAX], attr_path[PATH_MAX];
+            unsigned int vendor = 0, device = 0, class_code = 0;
+            if (strncmp(relative, port_prefix, prefix_len) != 0 || relative[prefix_len] != '/')
+                continue;
+            if (snprintf(bridge_path, sizeof(bridge_path), "%s%s", root, port_prefix) >= (int)sizeof(bridge_path))
+                return 0;
+            snprintf(attr_path, sizeof(attr_path), "%s/vendor", bridge_path);
+            if (read_hex(attr_path, &vendor) || vendor != 0x8086)
+                return 0;
+            snprintf(attr_path, sizeof(attr_path), "%s/class", bridge_path);
+            if (read_hex(attr_path, &class_code) || (class_code >> 8) != 0x0604)
+                return 0;
+            snprintf(attr_path, sizeof(attr_path), "%s/device", bridge_path);
+            if (read_hex(attr_path, &device) || !device)
+                return 0;
+            *family = root_groups[g].family;
+            *bridge_device = device;
+            return i + 1;
+        }
     return 0;
 }
 
@@ -1115,7 +1174,7 @@ static unsigned int firmware_ata_index(const char *root,
     char directory[PATH_MAX], path[PATH_MAX];
     DIR *dir;
     struct dirent *entry;
-    unsigned int expected = 0, count = 0, total_ports = 0;
+    unsigned int expected = 0, expected_ports = 0, count = 0, total_ports = 0;
     size_t i;
     bool valid = true;
     if (strcmp(disk->interface_type, "sata") || !disk->ata_port)
@@ -1166,7 +1225,14 @@ static unsigned int firmware_ata_index(const char *root,
                                                    &controller->bridge_device);
     }
     closedir(dir);
-    if (!valid || total_ports != expected)
+    expected_ports = expected;
+    if (valid && count == 2 && expected == 4 &&
+        ((controllers[0].vendor == 0x8086 && controllers[0].ports == 2 &&
+          is_four_port_secondary_sata(controllers[1].vendor, controllers[1].device) && controllers[1].ports == 4) ||
+         (controllers[1].vendor == 0x8086 && controllers[1].ports == 2 &&
+          is_four_port_secondary_sata(controllers[0].vendor, controllers[0].device) && controllers[0].ports == 4)))
+        expected_ports = 6;
+    if (!valid || total_ports != expected_ports)
         return 0;
     /* No unattached/foreign libata port may be hidden outside PCI inventory. */
     snprintf(directory, sizeof(directory), "%s/class/ata_port", root);
@@ -1176,7 +1242,7 @@ static unsigned int firmware_ata_index(const char *root,
     while ((entry = readdir(dir)))
         if (entry->d_name[0] != '.') ++total_ports;
     closedir(dir);
-    if (total_ports != expected)
+    if (total_ports != expected_ports)
         return 0;
     for (i = 0; i < count; ++i) {
         const struct controller *c = &controllers[i];
@@ -1184,33 +1250,39 @@ static unsigned int firmware_ata_index(const char *root,
         bool recognized = false;
         if (count == 1 && c->vendor == 0x8086 && c->ports == 2 && expected == 2)
             recognized = true;
-        if (count == 1 && c->vendor == 0x1b21 &&
-            ((expected == 4 && c->device == 0x1164) || (expected == 6 && c->device == 0x1166)))
+        if (count == 1 &&
+            ((expected == 4 && c->ports == 4 && is_four_port_secondary_sata(c->vendor, c->device)) ||
+             (expected == 6 && c->ports == 6 && c->vendor == 0x1b21 && c->device == 0x1166)))
             recognized = true;
-        if (count == 2 && (expected == 4 || expected == 6)) {
+        if (count == 2 && expected == 4) {
+            const struct controller *other = &controllers[1 - i];
+            if (c->vendor == 0x8086 && c->ports == 2 &&
+                ((other->ports == 2 && is_two_port_secondary_sata(other->vendor, other->device)) ||
+                 (other->ports == 4 && is_four_port_secondary_sata(other->vendor, other->device))))
+                recognized = true;
+            if (other->vendor == 0x8086 && other->ports == 2 &&
+                ((c->ports == 2 && is_two_port_secondary_sata(c->vendor, c->device)) ||
+                 (c->ports == 4 && is_four_port_secondary_sata(c->vendor, c->device)))) {
+                recognized = true; base = 2;
+            }
+        }
+        if (count == 2 && expected == 6) {
             const struct controller *other = &controllers[1 - i];
             bool c_two_port_pair = c->ports == 2 &&
-                (c->vendor == 0x8086 ||
-                 (expected == 6 && c->vendor == 0x1b21 && (c->device == 0x0612 || c->device == 0x1062)));
+                (c->vendor == 0x8086 || (c->vendor == 0x1b21 && (c->device == 0x0612 || c->device == 0x1062)));
             bool other_two_port_pair = other->ports == 2 &&
-                (other->vendor == 0x8086 ||
-                 (expected == 6 && other->vendor == 0x1b21 && (other->device == 0x0612 || other->device == 0x1062)));
-            if (c_two_port_pair && other->vendor == 0x1b21 &&
-                other->ports == expected - 2 &&
-                ((expected == 4 && (other->device == 0x0612 || other->device == 0x1062)) ||
-                 (expected == 6 && other->device == 0x1164)))
+                (other->vendor == 0x8086 || (other->vendor == 0x1b21 && (other->device == 0x0612 || other->device == 0x1062)));
+            if (c_two_port_pair && other->ports == 4 && is_asmedia_four_port_sata(other->vendor, other->device))
                 recognized = true;
-            if (c->vendor == 0x1b21 && other_two_port_pair &&
-                c->ports == expected - 2 &&
-                ((expected == 4 && (c->device == 0x0612 || c->device == 0x1062)) ||
-                 (expected == 6 && c->device == 0x1164))) {
+            if (other_two_port_pair && c->ports == 4 && is_asmedia_four_port_sata(c->vendor, c->device)) {
                 recognized = true; base = 2;
             }
         }
         if (count == 2 && expected == 8) {
             const struct controller *other = &controllers[1 - i];
-            if (c->vendor == 0x1b21 && c->device == 0x1164 && c->ports == 4 && c->bridge &&
-                other->vendor == 0x1b21 && other->device == 0x1164 && other->ports == 4 &&
+            if (is_asmedia_four_port_sata(c->vendor, c->device) && c->ports == 4 && c->bridge &&
+                is_asmedia_four_port_sata(other->vendor, other->device) &&
+                c->device == other->device && other->ports == 4 &&
                 other->bridge && other->bridge != c->bridge &&
                 c->bridge_family == other->bridge_family &&
                 c->bridge_device != other->bridge_device) {
@@ -1219,8 +1291,11 @@ static unsigned int firmware_ata_index(const char *root,
         }
         if (!recognized)
             return 0;
-        if (!strcmp(c->pci, disk->pci))
+        if (!strcmp(c->pci, disk->pci)) {
+            if (expected == 4 && c->ports == 4 && count == 2 && disk->ata_port > 2)
+                return 0;
             return base + disk->ata_port;
+        }
     }
     return 0;
 }
@@ -1481,6 +1556,308 @@ static int coalesce_nvme_namespaces(struct ugreenctl_disk_scan *scan,
     return 0;
 }
 
+static void disk_compact_upper(const char *src, char *dst, size_t size)
+{
+    size_t out = 0;
+    for (; *src && out + 1 < size; ++src) {
+        unsigned char c = (unsigned char)*src;
+        if (isalnum(c) || c == '+' || c == '/')
+            dst[out++] = (char)toupper(c);
+    }
+    dst[out] = '\0';
+}
+
+static const char *disk_canonical_model(const char *raw)
+{
+    static const char *const known[] = {
+        "DH2600", "DH2300", "DH4300 Plus",
+        "DXP2800", "DXP2800S", "DXP2800 GT",
+        "DX4600", "DX4600+", "DX4600 Pro", "DX4700", "DX4700+",
+        "DXP4800", "DXP4800S", "DXP4800 Plus", "DXP4800 Pro", "DXP4800 GT",
+        "DXP4900", "DXP480T Plus",
+        "DXP6800", "DXP6800S", "DXP6800 Plus", "DXP6800 Pro", "DXP6800 Ultra", "FORT 6",
+        "DXP8800", "DXP8800S", "DXP8800 Plus", "DXP8800 Pro", "DXP8800 Ultra",
+        "iDX6011", "iDX6012", "iDX6011/iDX6012 OEM V3.0", "iDX6011 Pro", "iDX6021"
+    };
+    char candidate[128], entry[64];
+    const char *trimmed = raw;
+    size_t i;
+    if (!raw || !*raw)
+        return NULL;
+    while (*trimmed == ' ' || *trimmed == '\t' || *trimmed == '-')
+        ++trimmed;
+    if (strlen(trimmed) > 6 &&
+        toupper((unsigned char)trimmed[0]) == 'U' &&
+        toupper((unsigned char)trimmed[1]) == 'G' &&
+        toupper((unsigned char)trimmed[2]) == 'R' &&
+        toupper((unsigned char)trimmed[3]) == 'E' &&
+        toupper((unsigned char)trimmed[4]) == 'E' &&
+        toupper((unsigned char)trimmed[5]) == 'N' &&
+        (trimmed[6] == ' ' || trimmed[6] == '-' || trimmed[6] == '_')) {
+        trimmed += 7;
+        while (*trimmed == ' ' || *trimmed == '-' || *trimmed == '_')
+            ++trimmed;
+    }
+    disk_compact_upper(trimmed, candidate, sizeof(candidate));
+    if (!strcmp(candidate, "DXP480T"))
+        return "DXP480T Plus";
+    for (i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
+        disk_compact_upper(known[i], entry, sizeof(entry));
+        if (!strcmp(candidate, entry))
+            return known[i];
+    }
+    return NULL;
+}
+
+static const struct ugreenctl_disk_firmware_layout *compat_series_layout(const char *raw)
+{
+    const char *canonical = disk_canonical_model(raw);
+    char candidate[128];
+    const char *trimmed = raw ? raw : "";
+    const char *fallback_model = NULL;
+    if (canonical) {
+        if (!strcmp(canonical, "DXP2800 GT") || !strcmp(canonical, "DXP4800 GT") ||
+            !strcmp(canonical, "DXP480T Plus"))
+            return NULL;
+        return ugreenctl_disk_firmware_layout(canonical, "rev1");
+    }
+    while (*trimmed == ' ' || *trimmed == '\t' || *trimmed == '-')
+        ++trimmed;
+    if (strlen(trimmed) > 6 &&
+        toupper((unsigned char)trimmed[0]) == 'U' &&
+        toupper((unsigned char)trimmed[1]) == 'G' &&
+        toupper((unsigned char)trimmed[2]) == 'R' &&
+        toupper((unsigned char)trimmed[3]) == 'E' &&
+        toupper((unsigned char)trimmed[4]) == 'E' &&
+        toupper((unsigned char)trimmed[5]) == 'N' &&
+        (trimmed[6] == ' ' || trimmed[6] == '-' || trimmed[6] == '_'))
+        trimmed += 7;
+    disk_compact_upper(trimmed, candidate, sizeof(candidate));
+    if (strstr(candidate, "GT") || strstr(candidate, "480T"))
+        return NULL;
+    if (!strncmp(candidate, "DH26", 4)) fallback_model = "DH2600";
+    else if (!strncmp(candidate, "DH21", 4) || !strncmp(candidate, "DH23", 4)) fallback_model = "DH2300";
+    else if (!strncmp(candidate, "DH43", 4)) fallback_model = "DH4300 Plus";
+    else if (!strncmp(candidate, "DXP28", 5)) fallback_model = "DXP2800S";
+    else if (!strncmp(candidate, "DX46", 4) || !strncmp(candidate, "DX47", 4) ||
+             !strncmp(candidate, "DXP48", 5) || !strncmp(candidate, "DXP49", 5)) fallback_model = "DX4600";
+    else if (!strncmp(candidate, "IDX6011PRO", 10) || !strncmp(candidate, "IDX602", 6)) fallback_model = "iDX6021";
+    else if (!strncmp(candidate, "DXP68", 5) || !strncmp(candidate, "IDX60", 5)) fallback_model = "DXP6800";
+    else if (!strncmp(candidate, "DXP88", 5)) fallback_model = "DXP8800";
+    return fallback_model ? ugreenctl_disk_firmware_layout(fallback_model, "rev1") : NULL;
+}
+
+struct compat_ata_port {
+    bool is_pci;
+    char controller[80];
+    unsigned int ata;
+    unsigned int port;
+};
+
+static int compare_compat_ports(const void *a, const void *b)
+{
+    const struct compat_ata_port *pa = a, *pb = b;
+    int cmp;
+    if (pa->is_pci != pb->is_pci)
+        return pa->is_pci ? 1 : -1;
+    cmp = strcmp(pa->controller, pb->controller);
+    if (cmp != 0)
+        return cmp;
+    if (pa->port != pb->port)
+        return pa->port < pb->port ? -1 : 1;
+    return pa->ata < pb->ata ? -1 : (pa->ata > pb->ata ? 1 : 0);
+}
+
+static bool extract_scsi_host(const char *root, const char *disk_name, unsigned int *host_out)
+{
+    char link[PATH_MAX], resolved[PATH_MAX], copy[PATH_MAX], *part, *next;
+    if (snprintf(link, sizeof(link), "%s/class/block/%s", root, disk_name) >= (int)sizeof(link) ||
+        !realpath(link, resolved))
+        return false;
+    snprintf(copy, sizeof(copy), "%s", resolved);
+    for (part = strtok_r(copy, "/", &next); part; part = strtok_r(NULL, "/", &next)) {
+        unsigned int host, bus, target, lun;
+        int used = 0;
+        if (sscanf(part, "%u:%u:%u:%u%n", &host, &bus, &target, &lun, &used) == 4 &&
+            part[used] == '\0' && !bus && !target && !lun) {
+            *host_out = host;
+            return true;
+        }
+    }
+    return false;
+}
+
+void ugreenctl_disk_apply_compat_fallback(const char *sysfs_root,
+                                         const char *dmi_product_name,
+                                         struct ugreenctl_disk_scan *scan)
+{
+    const struct ugreenctl_disk_firmware_layout *layout;
+    struct compat_ata_port ports[64];
+    size_t port_count = 0, sata_disks = 0, i, j;
+    unsigned int bay_limit = 0;
+    unsigned int assigned_index[UGREENCTL_DISK_MAX] = {0};
+    unsigned int assigned_slot[UGREENCTL_DISK_MAX] = {0};
+    char root[PATH_MAX], directory[PATH_MAX];
+    DIR *dir;
+    bool port_method_ok = false;
+
+    if (!sysfs_root || !scan || !scan->count || !dmi_product_name || !*dmi_product_name)
+        return;
+    if (!strcmp(scan->profile, "administrator-calibration"))
+        return;
+    layout = compat_series_layout(dmi_product_name);
+    if (!layout)
+        return;
+    for (i = 0; i < layout->count; ++i) {
+        unsigned int slot;
+        if (!strcmp(layout->rules[i].interface_type, "sata") &&
+            !strcmp(layout->rules[i].kind, "ata_id") &&
+            !strncmp(layout->rules[i].slot, "ata", 3) &&
+            !parse_number(layout->rules[i].slot + 3, &slot) && slot > bay_limit)
+            bay_limit = slot;
+    }
+    if (!bay_limit || bay_limit > 16)
+        return;
+    for (i = 0; i < scan->count; ++i) {
+        if (strcmp(scan->disks[i].interface_type, "sata") != 0)
+            continue;
+        if (scan->disks[i].mapped)
+            return; /* Tier-1 physical mapping succeeded; never mix tiers. */
+        ++sata_disks;
+    }
+    if (!sata_disks || !realpath(sysfs_root, root))
+        return;
+
+    /* Method A: Deterministic controller + local port order across /class/ata_port. */
+    if (snprintf(directory, sizeof(directory), "%s/class/ata_port", root) < (int)sizeof(directory) &&
+        (dir = opendir(directory)) != NULL) {
+        struct dirent *entry;
+        while ((entry = readdir(dir)) != NULL && port_count < sizeof(ports) / sizeof(ports[0])) {
+            char path[PATH_MAX], resolved[PATH_MAX], value[32], ctrl[PATH_MAX];
+            char *ata_seg, *base;
+            unsigned int ata, port;
+            if (entry->d_name[0] == '.' || strncmp(entry->d_name, "ata", 3) ||
+                parse_number(entry->d_name + 3, &ata) || !ata)
+                continue;
+            snprintf(path, sizeof(path), "%s/%s", directory, entry->d_name);
+            if (!realpath(path, resolved))
+                continue;
+            snprintf(path, sizeof(path), "%s/port_no", resolved);
+            if (read_text(path, value, sizeof(value)) || parse_number(value, &port) || !port || port > 16)
+                continue;
+            snprintf(ctrl, sizeof(ctrl), "%s", resolved);
+            ata_seg = strstr(ctrl + strlen(root), "/ata");
+            if (!ata_seg)
+                continue;
+            *ata_seg = '\0';
+            base = strrchr(ctrl, '/');
+            if (!base || !base[1])
+                continue;
+            ports[port_count].is_pci = is_pci(base + 1);
+            if (!ports[port_count].is_pci && !strstr(ctrl, "/devices/platform/"))
+                continue;
+            snprintf(ports[port_count].controller, sizeof(ports[0].controller), "%s", base + 1);
+            ports[port_count].ata = ata;
+            ports[port_count].port = port;
+            ++port_count;
+        }
+        closedir(dir);
+    }
+
+    if (port_count >= bay_limit) {
+        size_t matched_disks = 0;
+        qsort(ports, port_count, sizeof(ports[0]), compare_compat_ports);
+        port_method_ok = true;
+        for (i = 0; i < scan->count; ++i) {
+            const struct ugreenctl_disk *d = &scan->disks[i];
+            if (strcmp(d->interface_type, "sata") != 0)
+                continue;
+            if (!d->ata || !d->ata_port) {
+                port_method_ok = false;
+                break;
+            }
+            for (j = 0; j < port_count; ++j) {
+                if (ports[j].ata == d->ata && ports[j].port == d->ata_port) {
+                    if (j < bay_limit) {
+                        assigned_index[i] = (unsigned int)(j + 1);
+                        ++matched_disks;
+                    }
+                    break;
+                }
+            }
+            if (j == port_count) {
+                port_method_ok = false;
+                break;
+            }
+        }
+        if (matched_disks == 0)
+            port_method_ok = false;
+    }
+
+    /* Method B: Classic SCSI H:0:0:0 order (0..bay_limit-1) when ata_port inventory is incomplete. */
+    if (!port_method_ok) {
+        size_t host_matches = 0;
+        memset(assigned_index, 0, sizeof(assigned_index));
+        for (i = 0; i < scan->count; ++i) {
+            unsigned int host = 0;
+            if (strcmp(scan->disks[i].interface_type, "sata") != 0)
+                continue;
+            if (!extract_scsi_host(root, scan->disks[i].name, &host)) {
+                memset(assigned_index, 0, sizeof(assigned_index));
+                return;
+            }
+            if (host < bay_limit) {
+                assigned_index[i] = host + 1;
+                ++host_matches;
+            }
+        }
+        if (!host_matches)
+            return;
+    }
+
+    /* Translate logical ata<index> through the model's firmware slot table and reject duplicates. */
+    for (i = 0; i < scan->count; ++i) {
+        char wanted[16];
+        if (!assigned_index[i])
+            continue;
+        snprintf(wanted, sizeof(wanted), "ata%u", assigned_index[i]);
+        for (j = 0; j < layout->count; ++j) {
+            const struct ugreenctl_disk_firmware_rule *rule = &layout->rules[j];
+            if (!strcmp(rule->interface_type, "sata") && !strcmp(rule->kind, "ata_id") &&
+                !strcmp(rule->identity, wanted) && !strncmp(rule->slot, "ata", 3)) {
+                unsigned int slot = 0;
+                if (!parse_number(rule->slot + 3, &slot) && slot >= 1 && slot <= bay_limit)
+                    assigned_slot[i] = slot;
+                break;
+            }
+        }
+        if (!assigned_slot[i])
+            return;
+    }
+    for (i = 0; i < scan->count; ++i)
+        for (j = i + 1; j < scan->count; ++j)
+            if (assigned_slot[i] && assigned_slot[i] == assigned_slot[j])
+                return;
+
+    for (i = 0; i < scan->count; ++i) {
+        struct ugreenctl_disk *disk = &scan->disks[i];
+        if (!assigned_slot[i])
+            continue;
+        disk->slot = assigned_slot[i];
+        disk->mapped = true;
+        disk->led_supported = true;
+        snprintf(disk->slot_name, sizeof(disk->slot_name), "ata%u", disk->slot);
+        snprintf(disk->led_id, sizeof(disk->led_id), "disk%u", disk->slot);
+        snprintf(disk->mapping_source, sizeof(disk->mapping_source), "compat-hctl-fallback");
+        snprintf(disk->reason, sizeof(disk->reason),
+                 "Compatibility controller/HCTL bay order fallback; manual override supported");
+    }
+    if (!scan->profile_known) {
+        scan->profile_known = true;
+        snprintf(scan->profile, sizeof(scan->profile), "%s/compat-fallback", layout->model);
+    }
+}
+
 int ugreenctl_disk_scan_at(const char *sysfs_root, const char *dmi_product_name,
                           const char *calibration_path,
                           struct ugreenctl_disk_scan *out,
@@ -1505,6 +1882,11 @@ int ugreenctl_disk_scan_at(const char *sysfs_root, const char *dmi_product_name,
     memset(out, 0, sizeof(*out));
     if (!dmi_product_name)
         dmi_product_name = "";
+    {
+        const char *canonical = disk_canonical_model(dmi_product_name);
+        if (canonical)
+            dmi_product_name = canonical;
+    }
     if (!*dmi_product_name) {
         if (calibration_path)
             return fail(error, error_size, "Disk calibration requires a readable nonempty exact DMI product name");
@@ -1763,6 +2145,15 @@ int ugreenctl_disk_scan_at(const char *sysfs_root, const char *dmi_product_name,
 }
 
 #else
+
+void ugreenctl_disk_apply_compat_fallback(const char *sysfs_root,
+                                         const char *dmi_product_name,
+                                         struct ugreenctl_disk_scan *scan)
+{
+    (void)sysfs_root;
+    (void)dmi_product_name;
+    (void)scan;
+}
 
 int ugreenctl_disk_scan_at(const char *sysfs_root, const char *dmi_product_name,
                           const char *calibration_path,

@@ -27,6 +27,9 @@ install_logging_fallbacks() {
 if [[ ! -f "${SERVER_DIR}/lib/logging.sh" ]] || ! source "${SERVER_DIR}/lib/logging.sh"; then
     install_logging_fallbacks
 fi
+if [[ -f "${SERVER_DIR}/lib/settings.sh" ]]; then
+    source "${SERVER_DIR}/lib/settings.sh" || true
+fi
 INSTALL_LOG="${LOG_DIR}/install.log"
 CLI_SHA256=$(awk 'NF { print $1; exit }' "$CLI_SHA256_FILE" 2>/dev/null || true)
 if ! [[ "$CLI_SHA256" =~ ^[[:xdigit:]]{64}$ ]]; then
@@ -59,6 +62,11 @@ elif [[ ${#MISSING_PACKAGES[@]} -gt 0 ]]; then
         "packages=${MISSING_PACKAGES[*]}"
 else
     ugreen_log_info "install.dependencies_ready" "系统依赖检查通过"
+fi
+if [[ ! -d /sys/class/i2c-dev ]] && command -v modprobe >/dev/null 2>&1; then
+    if ! modprobe i2c-dev 2>/dev/null; then
+        ugreen_log_warn "install.i2c_module_failed" "无法加载 i2c-dev 内核模块"
+    fi
 fi
 cli_checksum_ok() {
     local f="$1" actual
@@ -124,8 +132,10 @@ if ! chmod +x "$CLI_READY" 2>/dev/null; then
     exit 1
 fi
 
-if [[ ! -f "${VAR_DIR}/settings.conf" && -f "${SERVER_DIR}/default_settings.conf" ]]; then
-    if cp "${SERVER_DIR}/default_settings.conf" "${VAR_DIR}/settings.conf"; then
+if [[ ! -f "${VAR_DIR}/settings.conf" ]]; then
+    if [[ -f "${SERVER_DIR}/default_settings.conf" ]] && cp "${SERVER_DIR}/default_settings.conf" "${VAR_DIR}/settings.conf"; then
+        ugreen_log_info "install.settings_created" "已创建默认应用配置" "settings_file=${VAR_DIR}/settings.conf"
+    elif declare -F settings_init >/dev/null && settings_init "${VAR_DIR}/settings.conf"; then
         ugreen_log_info "install.settings_created" "已创建默认应用配置" "settings_file=${VAR_DIR}/settings.conf"
     else
         ugreen_log_error "install.settings_failed" "无法创建默认应用配置" "settings_file=${VAR_DIR}/settings.conf"
@@ -135,15 +145,33 @@ else
     ugreen_log_info "install.settings_preserved" "保留现有应用配置" "settings_file=${VAR_DIR}/settings.conf"
 fi
 
-chmod +x "${SERVER_DIR}/"*.sh "${SERVER_DIR}/lib/"*.sh 2>/dev/null || \
-    ugreen_log_warn "install.permissions_partial" "部分服务脚本执行权限设置失败" "server_dir=$SERVER_DIR"
-chmod +x "${APP_ROOT}/ui/"*.cgi 2>/dev/null || \
-    ugreen_log_warn "install.permissions_partial" "CGI 执行权限设置失败" "ui_dir=${APP_ROOT}/ui"
+if [[ -f "${VAR_DIR}/settings.conf" ]]; then
+    if ! declare -F settings_migrate_compat >/dev/null || ! settings_migrate_compat "${VAR_DIR}/settings.conf"; then
+        ugreen_log_warn "install.settings_migration_failed" "旧版应用配置迁移失败，将继续使用原配置" \
+            "settings_file=${VAR_DIR}/settings.conf"
+    fi
+fi
+
+ensure_exec_files() {
+    local label="$1" ctx_key="$2" ctx_val="$3"
+    shift 3
+    local f failed=false
+    for f in "$@"; do
+        [[ -f "$f" ]] || continue
+        [[ -x "$f" ]] && continue
+        chmod +x "$f" 2>/dev/null || failed=true
+    done
+    if [[ "$failed" == "true" ]]; then
+        ugreen_log_warn "install.permissions_partial" "$label" "${ctx_key}=${ctx_val}"
+    fi
+}
+
+ensure_exec_files "部分服务脚本执行权限设置失败" "server_dir" "$SERVER_DIR" "${SERVER_DIR}/"*.sh "${SERVER_DIR}/lib/"*.sh
+ensure_exec_files "CGI 执行权限设置失败" "ui_dir" "${APP_ROOT}/ui" "${APP_ROOT}/ui/"*.cgi
 CMD_DIR="${APP_ROOT}/cmd"
 [[ -d "$CMD_DIR" ]] || CMD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
 if [[ -n "$CMD_DIR" && -d "$CMD_DIR" ]] && compgen -G "${CMD_DIR}/*" >/dev/null; then
-    chmod +x "${CMD_DIR}/"* 2>/dev/null || \
-        ugreen_log_warn "install.permissions_partial" "生命周期脚本执行权限设置失败" "cmd_dir=$CMD_DIR"
+    ensure_exec_files "生命周期脚本执行权限设置失败" "cmd_dir" "$CMD_DIR" "${CMD_DIR}/"*
 fi
 
 # 安装/升级回调只准备依赖与配置。服务启动由 fnOS 应用中心在文件切换完成后调用 cmd/main。

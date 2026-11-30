@@ -50,8 +50,24 @@ disk_detect_by_hctl() {
     done < <(disk_inventory_rows)
 }
 
+declare -g DISK_UPSTREAM_USED_FALLBACK=0
+
+disk_run_upstream_cmd() {
+    local binary="$1" directory="$2"
+    shift 2
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 5 "$binary" --plugin-dir "$directory" disk map --tsv "$@"
+    else
+        "$binary" --plugin-dir "$directory" disk map --tsv "$@"
+    fi
+}
+
 disk_upstream_map_tsv() {
-    local binary directory default_server=""
+    local binary directory default_server="" detected="" out="" fb_out="" rc=0
+    DISK_UPSTREAM_USED_FALLBACK=0
+    if declare -F hardware_detected_product_name >/dev/null; then
+        detected=$(hardware_detected_product_name 2>/dev/null || true)
+    fi
     default_server=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || true)
     for binary in \
         "${UGREENCTL_BINARY:-}" \
@@ -63,12 +79,25 @@ disk_upstream_map_tsv() {
             "${SERVER_DIR:-$default_server}/lib/ugreenctl/models" \
             "${APP_ROOT:-}/target/server/lib/ugreenctl/models"; do
             [[ -n "$directory" && -r "$directory" ]] || continue
-            if command -v timeout >/dev/null 2>&1; then
-                timeout 5 "$binary" --plugin-dir "$directory" disk map --tsv
+            if out=$(disk_run_upstream_cmd "$binary" "$directory"); then
+                rc=0
             else
-                "$binary" --plugin-dir "$directory" disk map --tsv
+                rc=$?
             fi
-            return $?
+            if [[ $rc -eq 0 ]] && grep -Eq $'\tdisk[1-9]' <<< "$out"; then
+                printf '%s\n' "$out"
+                return 0
+            fi
+            if [[ "${detected^^}" != *GT* ]] && { [[ $rc -ne 0 ]] || grep -Eq $'\tsata\t' <<< "$out"; }; then
+                if fb_out=$(disk_run_upstream_cmd "$binary" "$directory" --compat-fallback 2>/dev/null) && \
+                   grep -Eq $'\tdisk[1-9]' <<< "$fb_out"; then
+                    DISK_UPSTREAM_USED_FALLBACK=1
+                    printf '%s\n' "$fb_out"
+                    return 0
+                fi
+            fi
+            [[ $rc -ne 0 ]] || printf '%s\n' "$out"
+            return "$rc"
         done
     done
     return 127
@@ -105,7 +134,7 @@ disk_build_mapping() {
     } <<< "$rows"
 }
 
-declare -gA DISK_LED_MAP=() DISK_MAP_INTERFACE=() DISK_MAP_SLOT=()
+declare -gA DISK_LED_MAP=() DISK_MAP_INTERFACE=() DISK_MAP_SLOT=() DISK_MAP_SOURCE=()
 
 disk_mapping_mode() {
     local settings="$1" mode
@@ -135,17 +164,22 @@ disk_load_auto_mapping_from_settings() {
             key="${BASH_REMATCH[1]}"
             val="${BASH_REMATCH[2]}"
             DISK_LED_MAP["$key"]="$val"
+            DISK_MAP_SOURCE["$key"]="saved-auto"
         fi
     done < "$settings"
     [[ ${#DISK_LED_MAP[@]} -gt 0 ]]
 }
 
 disk_load_auto_mapping_live() {
-    local rows dev hctl led serial interface slot
+    local rows dev hctl led serial interface slot src="verified-topology"
     rows=$(disk_build_mapping) || return 1
+    [[ "${DISK_UPSTREAM_USED_FALLBACK:-0}" == 1 ]] && src="compat-fallback"
     while IFS='|' read -r dev hctl led serial interface slot; do
         [[ -n "$dev" ]] || continue
-        [[ -z "$led" ]] || DISK_LED_MAP["$dev"]="$led"
+        if [[ -n "$led" ]]; then
+            DISK_LED_MAP["$dev"]="$led"
+            DISK_MAP_SOURCE["$dev"]="$src"
+        fi
         [[ -z "$interface" ]] || DISK_MAP_INTERFACE["$dev"]="$interface"
         [[ -z "$slot" ]] || DISK_MAP_SLOT["$dev"]="$slot"
     done <<< "$rows"
@@ -180,7 +214,10 @@ disk_load_position_mapping_from_settings() {
     while IFS='|' read -r dev hctl serial model size transport; do
         [[ -n "$hctl" ]] || continue
         led="${hctl_led[$hctl]:-}"
-        [[ -n "$dev" && -n "$led" ]] && DISK_LED_MAP["$dev"]="$led"
+        if [[ -n "$dev" && -n "$led" ]]; then
+            DISK_LED_MAP["$dev"]="$led"
+            DISK_MAP_SOURCE["$dev"]="manual-position"
+        fi
     done < <(disk_inventory_rows)
     [[ ${#DISK_LED_MAP[@]} -gt 0 ]]
 }
@@ -213,7 +250,10 @@ disk_load_identity_mapping_from_settings() {
     while IFS='|' read -r dev hctl inv_serial model size transport; do
         [[ -n "$inv_serial" ]] || continue
         mapped_led="${serial_led[$inv_serial]:-}"
-        [[ -n "$dev" && -n "$inv_serial" && -n "$mapped_led" ]] && DISK_LED_MAP["$dev"]="$mapped_led"
+        if [[ -n "$dev" && -n "$inv_serial" && -n "$mapped_led" ]]; then
+            DISK_LED_MAP["$dev"]="$mapped_led"
+            DISK_MAP_SOURCE["$dev"]="manual-disk"
+        fi
     done < <(disk_inventory_rows)
     [[ ${#DISK_LED_MAP[@]} -gt 0 ]]
 }
@@ -223,12 +263,13 @@ disk_load_mapping_from_settings() {
     DISK_LED_MAP=()
     DISK_MAP_INTERFACE=()
     DISK_MAP_SLOT=()
+    DISK_MAP_SOURCE=()
     [[ -f "$settings" ]] || return 1
     mode=$(disk_mapping_mode "$settings")
     case "$mode" in
         position) disk_load_position_mapping_from_settings "$settings" ;;
         disk) disk_load_identity_mapping_from_settings "$settings" ;;
-        *) disk_load_auto_mapping_live ;;
+        *) disk_load_auto_mapping_live || disk_load_auto_mapping_from_settings "$settings" ;;
     esac
 }
 
@@ -243,7 +284,7 @@ disk_remove_section() {
 
 # 重写 settings 中的自动 [disk_map]。
 disk_refresh_mapping() {
-    local settings="$1" tmp product profile rows dev hctl led serial interface slot
+    local settings="$1" tmp product profile rows dev hctl led serial interface slot src="verified-topology"
     local -a lines=()
     # Keep the current configuration intact when the upstream scanner cannot
     # produce a confirmed mapping. This matters during upgrades because the
@@ -253,6 +294,7 @@ disk_refresh_mapping() {
         disk_load_auto_mapping_from_settings "$settings" >/dev/null 2>&1 || true
         return 1
     fi
+    [[ "${DISK_UPSTREAM_USED_FALLBACK:-0}" == 1 ]] && src="compat-fallback"
     while IFS='|' read -r dev hctl led serial interface slot; do
         [[ -n "$dev" && -n "$led" ]] && lines+=("${dev}=${led}")
     done <<< "$rows"
@@ -272,7 +314,7 @@ disk_refresh_mapping() {
         echo "[disk_map]"
         echo "# product_name=${product:-unknown}"
         echo "# hardware_profile=$profile"
-        echo "# mapping_source=UGREEN-NAS-Hardware ugreenctl disk map --tsv"
+        echo "# mapping_source=UGREEN-NAS-Hardware ugreenctl disk map --tsv (${src})"
         if [[ ${#lines[@]} -eq 0 ]]; then
             echo "# 未检测到可自动映射的硬盘"
         else
@@ -281,12 +323,17 @@ disk_refresh_mapping() {
     } > "${tmp}.next" || { rm -f "$tmp" "${tmp}.next"; return 1; }
     mv "${tmp}.next" "$settings"
     rm -f "$tmp"
+    declare -F settings_invalidate_cache >/dev/null && settings_invalidate_cache
     DISK_LED_MAP=()
     DISK_MAP_INTERFACE=()
     DISK_MAP_SLOT=()
+    DISK_MAP_SOURCE=()
     while IFS='|' read -r dev hctl led serial interface slot; do
         [[ -n "$dev" ]] || continue
-        [[ -z "$led" ]] || DISK_LED_MAP["$dev"]="$led"
+        if [[ -n "$led" ]]; then
+            DISK_LED_MAP["$dev"]="$led"
+            DISK_MAP_SOURCE["$dev"]="$src"
+        fi
         [[ -z "$interface" ]] || DISK_MAP_INTERFACE["$dev"]="$interface"
         [[ -z "$slot" ]] || DISK_MAP_SLOT["$dev"]="$slot"
     done <<< "$rows"
@@ -351,6 +398,7 @@ disk_save_position_mapping() {
     mv "${tmp}.next" "$tmp"
     settings_set "$tmp" behavior disk_map_mode position || { rm -f "$tmp"; return 1; }
     mv "$tmp" "$settings"
+    declare -F settings_invalidate_cache >/dev/null && settings_invalidate_cache
     disk_load_mapping_from_settings "$settings"
 }
 
@@ -396,6 +444,7 @@ disk_save_identity_mapping() {
     mv "${tmp}.next" "$tmp"
     settings_set "$tmp" behavior disk_map_mode disk || { rm -f "$tmp"; return 1; }
     mv "$tmp" "$settings"
+    declare -F settings_invalidate_cache >/dev/null && settings_invalidate_cache
     disk_load_mapping_from_settings "$settings"
 }
 

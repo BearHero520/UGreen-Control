@@ -105,7 +105,8 @@ int main(void) {
     reset(); timeout_bus=4; CHECK(discover("DXP4800 GT")==-ETIMEDOUT);
     reset(); wrong_node=4; CHECK(discover("DXP4800 GT")==-ENODEV);
     reset(); change_id=1; CHECK(discover("DXP4800 GT")==-ESTALE);
-    reset(); CHECK(discover("DXP6800")==-ENOTSUP); CHECK(!opened && !reads);
+    reset(); CHECK(discover("DXP6800")==-ENODEV); CHECK(opened_buses==3 && reads==2);
+    reset(); ids[1]=0xc5b2; expected_bus=1; CHECK(!discover("DXP6800") && opened_buses==3);
     puts("DXP4800 GT production discovery: identity, uniqueness, owners, read-only IO and cleanup passed");
     return 0;
 }

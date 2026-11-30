@@ -54,9 +54,12 @@ int main(void)
     for (unsigned int i = 2; i < 8; ++i)
         CHECK(descriptors[i].id == i && descriptors[i].bay == i - 1);
     CHECK(!ugreenctl_led_profile_find("Default string", "iDX6011_iDX6012 V3.0 241112-extra"));
-    CHECK(!ugreenctl_led_profile_find("Default string", "iDX6011_iDX6012 V3.1 241112"));
     CHECK(!ugreenctl_led_profile_find("Default string", ""));
     CHECK(!ugreenctl_led_profile_find("iDX6012-other", id.product_version));
+    initialize(&f); strcpy(id.product_version, "iDX6011_iDX6012 V3.1 250601");
+    CHECK(!ugreenctl_led_test_open(&id, &access, &io, &f, &session, error, sizeof(error)));
+    ugreenctl_led_close(session);
+    id = idx_identity();
 
     initialize(&f);
     CHECK(!ugreenctl_led_test_open(&id, &access, &io, &f, &session, error, sizeof(error)));

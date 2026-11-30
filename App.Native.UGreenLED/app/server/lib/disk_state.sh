@@ -77,7 +77,13 @@ disk_read_power_state_cached() {
 
     if [[ -f "$f" ]]; then
         IFS='|' read -r cached_at cached_state < "$f" 2>/dev/null || true
-        if [[ "$cached_at" =~ ^[0-9]+$ ]] && (( now - cached_at < probe_interval )); then
+        local effective_ttl="$probe_interval"
+        if [[ "$cached_state" == "standby" || "$cached_state" == "deep_sleep" ]]; then
+            effective_ttl=$(( probe_interval * 5 ))
+            (( effective_ttl < 300 )) && effective_ttl=300
+            (( effective_ttl > 3600 )) && effective_ttl=3600
+        fi
+        if [[ "$cached_at" =~ ^[0-9]+$ ]] && (( now - cached_at < effective_ttl )); then
             echo "${cached_state:-idle}"
             return
         fi

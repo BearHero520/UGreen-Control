@@ -69,6 +69,9 @@ fi
 if ! settings_init "$SETTINGS_FILE"; then
     ugreen_log_error "settings.init_failed" "守护进程配置初始化失败" "settings_file=$SETTINGS_FILE"
 fi
+if declare -F settings_migrate_compat >/dev/null && ! settings_migrate_compat "$SETTINGS_FILE"; then
+    ugreen_log_warn "settings.migration_failed" "守护进程迁移旧版应用配置失败，将继续使用原配置" "settings_file=$SETTINGS_FILE"
+fi
 ugreen_log_configure_from_settings "$SETTINGS_FILE"
 
 log() {
@@ -117,6 +120,7 @@ LAST_DEVICE_HASH=""
 LAST_HOTPLUG_CHECK=0
 LAST_MODE=""
 LAST_ENABLED=""
+BACKEND_DISABLED_LOGGED=false
 DAEMON_RUN=true
 MAPPING_READY=false
 
@@ -145,6 +149,7 @@ ensure_mapping() {
 reload_runtime() {
     ugreen_log_configure_from_settings "$SETTINGS_FILE"
     ugreen_log_info "daemon.reload" "收到配置重载信号，正在清理缓存并重建映射"
+    BACKEND_DISABLED_LOGGED=false
     led_clear_cache
     MAPPING_READY=false
     ensure_mapping
@@ -171,12 +176,95 @@ check_hotplug() {
     LAST_DEVICE_HASH="$hash"
 }
 
+append_unmapped_inventory_status() {
+    local out_file="$1" idle_sec="$2" probe_interval="$3" now="$4"
+    local inv_dev inv_hctl inv_serial inv_model inv_size inv_transport
+    local sample state read_kbps write_kbps total_kbps cached
+    while IFS='|' read -r inv_dev inv_hctl inv_serial inv_model inv_size inv_transport; do
+        [[ "$DAEMON_RUN" == "true" ]] || return 1
+        [[ -n "$inv_dev" && -z "${DISK_LED_MAP[$inv_dev]:-}" ]] || continue
+        sample=$(disk_detect_smart_sample "$inv_dev" "$idle_sec" "$probe_interval")
+        IFS='|' read -r state read_kbps write_kbps total_kbps <<< "$sample"
+        state="${state:-offline}"
+        read_kbps="${read_kbps:-0}"
+        write_kbps="${write_kbps:-0}"
+        total_kbps="${total_kbps:-0}"
+        cached="${DISK_STATE_CACHE[$inv_dev]:-}"
+        if [[ "$state" != "$cached" ]]; then
+            DISK_STATE_CACHE["$inv_dev"]="$state"
+        fi
+        printf '%s||%s|%s|%s|%s|%s\n' \
+            "$inv_dev" "$state" "$read_kbps" "$write_kbps" "$total_kbps" "$now" >> "$out_file"
+    done < <(disk_inventory_rows)
+}
+
+sample_runtime_telemetry_only() {
+    local dev led state cached idle_sec sample read_kbps write_kbps total_kbps
+    local disk_tmp now net_sample rx_kbps tx_kbps net_total probe_sample ns previous_ns domestic overseas probe_ttl
+    local disk_power_probe_interval hotplug_check_interval
+
+    idle_sec=$(positive_int "$(settings_get "$SETTINGS_FILE" daemon io_idle_seconds "8")" 8)
+    probe_ttl=$(positive_int "$(settings_get "$SETTINGS_FILE" daemon network_probe_interval "30")" 30)
+    disk_power_probe_interval=$(bounded_int "$(settings_get "$SETTINGS_FILE" daemon disk_power_probe_interval "60")" 10 3600 60)
+    hotplug_check_interval=$(bounded_int "$(settings_get "$SETTINGS_FILE" daemon hotplug_check_interval "30")" 5 3600 30)
+
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
+    $MAPPING_READY || ensure_mapping
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
+    check_hotplug "$hotplug_check_interval"
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
+
+    disk_tmp="${DISK_STATUS_FILE}.tmp.$$"
+    : > "$disk_tmp"
+    now=$(date +%s)
+    while IFS='|' read -r dev led; do
+        [[ "$DAEMON_RUN" == "true" ]] || { rm -f "$disk_tmp" 2>/dev/null || true; return 0; }
+        [[ -n "$dev" && -n "$led" ]] || continue
+        sample=$(disk_detect_smart_sample "$dev" "$idle_sec" "$disk_power_probe_interval")
+        IFS='|' read -r state read_kbps write_kbps total_kbps <<< "$sample"
+        state="${state:-offline}"
+        read_kbps="${read_kbps:-0}"
+        write_kbps="${write_kbps:-0}"
+        total_kbps="${total_kbps:-0}"
+        cached="${DISK_STATE_CACHE[$dev]:-}"
+        if [[ "$state" != "$cached" ]]; then
+            DISK_STATE_CACHE["$dev"]="$state"
+        fi
+        printf '%s|%s|%s|%s|%s|%s|%s\n' \
+            "$dev" "$led" "$state" "$read_kbps" "$write_kbps" "$total_kbps" "$now" >> "$disk_tmp"
+    done < <(sorted_disk_mapping)
+    append_unmapped_inventory_status "$disk_tmp" "$idle_sec" "$disk_power_probe_interval" "$now" || {
+        rm -f "$disk_tmp" 2>/dev/null || true
+        return 0
+    }
+    [[ "$DAEMON_RUN" == "true" ]] || { rm -f "$disk_tmp" 2>/dev/null || true; return 0; }
+    mv "$disk_tmp" "$DISK_STATUS_FILE"
+
+    net_sample=$(net_sample_speed)
+    IFS='|' read -r rx_kbps tx_kbps net_total <<< "$net_sample"
+    probe_sample=$(net_detect_state_cached "$probe_ttl")
+    IFS='|' read -r ns domestic overseas <<< "$probe_sample"
+    ns="${ns:-disconnected}"
+    rx_kbps="${rx_kbps:-0}"
+    tx_kbps="${tx_kbps:-0}"
+    net_total="${net_total:-0}"
+    if [[ "$ns" != "${NET_STATE_CACHE[main]:-}" ]]; then
+        previous_ns="${NET_STATE_CACHE[main]:-unknown}"
+        NET_STATE_CACHE[main]="$ns"
+        ugreen_log_info "network.state_changed" "网络连通状态发生变化" \
+            "previous_state=$previous_ns" "state=$ns" "domestic=${domestic:-0}" "overseas=${overseas:-0}"
+    fi
+    write_net_runtime_status "$ns" "${domestic:-0}" "${overseas:-0}" "$rx_kbps" "$tx_kbps" "$net_total"
+}
+
 tick_mode_off() {
     led_all_off_full
+    sample_runtime_telemetry_only || true
 }
 
 tick_mode_on() {
     led_all_on_full "$SETTINGS_FILE"
+    sample_runtime_telemetry_only || true
 }
 
 sorted_disk_mapping() {
@@ -219,13 +307,20 @@ tick_mode_smart() {
         power26_network_mode=true
     fi
 
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
     $MAPPING_READY || ensure_mapping
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
     check_hotplug "$hotplug_check_interval"
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
 
     disk_tmp="${DISK_STATUS_FILE}.tmp.$$"
     : > "$disk_tmp"
     now=$(date +%s)
+    local spec spec_color spec_brightness grp_key grp_color grp_br
+    local -a off_leds=() grp_leds=() grp_rgb=()
+    declare -A color_groups=()
     while IFS='|' read -r dev led; do
+        [[ "$DAEMON_RUN" == "true" ]] || { rm -f "$disk_tmp" 2>/dev/null || true; return 0; }
         [[ -n "$dev" && -n "$led" ]] || continue
         sample=$(disk_detect_smart_sample "$dev" "$idle_sec" "$disk_power_probe_interval")
         IFS='|' read -r state read_kbps write_kbps total_kbps <<< "$sample"
@@ -245,18 +340,46 @@ tick_mode_smart() {
             apply_disk_activity_led "$led" "$state" "$SETTINGS_FILE" "$total_kbps" "$disk_threshold" || \
                 log_limited "disk:${led}" 60 "WARN $led 闪动失败"
         else
-            apply_disk_state_led "$led" "$state" "$SETTINGS_FILE" || \
-                log_limited "disk:${led}" 60 "WARN $led 状态应用失败"
+            spec=$(resolve_disk_state_led_spec "$state" "$SETTINGS_FILE")
+            IFS='|' read -r spec_color spec_brightness <<< "$spec"
+            if [[ "$spec_color" == "off" || "$spec_brightness" == "0" ]]; then
+                off_leds+=("$led")
+            else
+                grp_key="${spec_color}|${spec_brightness}"
+                color_groups["$grp_key"]+="${color_groups[$grp_key]:+ }${led}"
+            fi
         fi
         printf '%s|%s|%s|%s|%s|%s|%s\n' \
             "$dev" "$led" "$state" "$read_kbps" "$write_kbps" "$total_kbps" "$now" >> "$disk_tmp"
     done < <(sorted_disk_mapping)
+    append_unmapped_inventory_status "$disk_tmp" "$idle_sec" "$disk_power_probe_interval" "$now" || {
+        rm -f "$disk_tmp" 2>/dev/null || true
+        return 0
+    }
+    [[ "$DAEMON_RUN" == "true" ]] || { rm -f "$disk_tmp" 2>/dev/null || true; return 0; }
     mv "$disk_tmp" "$DISK_STATUS_FILE"
 
-    for led in $(disk_unmapped_slots 2>/dev/null); do
-        led_set_off "$led"
+    for grp_key in "${!color_groups[@]}"; do
+        [[ "$DAEMON_RUN" == "true" ]] || return 0
+        IFS='|' read -r grp_color grp_br <<< "$grp_key"
+        read -r -a grp_rgb <<< "$grp_color"
+        read -r -a grp_leds <<< "${color_groups[$grp_key]}"
+        if (( ${#grp_rgb[@]} == 3 && ${#grp_leds[@]} > 0 )); then
+            led_set_batch_color "${grp_rgb[0]}" "${grp_rgb[1]}" "${grp_rgb[2]}" "$grp_br" "${grp_leds[@]}" || \
+                log_limited "disk_batch:${grp_key}" 60 "WARN 硬盘灯状态应用失败 (${grp_leds[*]})"
+        fi
     done
 
+    for led in $(disk_unmapped_slots 2>/dev/null); do
+        [[ -n "$led" ]] && off_leds+=("$led")
+    done
+    if (( ${#off_leds[@]} > 0 )); then
+        [[ "$DAEMON_RUN" == "true" ]] || return 0
+        led_set_batch_off "${off_leds[@]}" || \
+            log_limited "disk_off_batch" 60 "WARN 空闲/离线盘位关灯失败 (${off_leds[*]})"
+    fi
+
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
     if [[ "$manage_netdev" == "true" || "$power26_network_mode" == "true" ]]; then
         net_sample=$(net_sample_speed)
         IFS='|' read -r rx_kbps tx_kbps net_total <<< "$net_sample"
@@ -275,6 +398,7 @@ tick_mode_smart() {
         fi
         if [[ "$manage_netdev" == "true" ]]; then
             while IFS= read -r net_led; do
+                [[ "$DAEMON_RUN" == "true" ]] || return 0
                 [[ -n "$net_led" ]] || continue
                 if [[ "$net_blink" == "true" && "$ns" != "disconnected" && "$net_total" -ge "$net_threshold" ]]; then
                     apply_netdev_activity "$ns" "$SETTINGS_FILE" "$net_total" "$net_threshold" "$net_led"
@@ -286,6 +410,7 @@ tick_mode_smart() {
         write_net_runtime_status "$ns" "${domestic:-0}" "${overseas:-0}" "$rx_kbps" "$tx_kbps" "$net_total"
     fi
 
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
     if [[ "$manage_power" == "true" ]]; then
         if [[ "$power26_network_mode" == "true" ]]; then
             apply_power26_network_activity "$SETTINGS_FILE" "${net_total:-0}"
@@ -293,6 +418,17 @@ tick_mode_smart() {
             apply_power_smart "$SETTINGS_FILE"
         fi
     fi
+}
+
+daemon_sleep() {
+    local duration="${1:-1}" sleep_pid
+    [[ "$DAEMON_RUN" == "true" ]] || return 0
+    sleep "$duration" &
+    sleep_pid=$!
+    wait "$sleep_pid" 2>/dev/null || {
+        kill "$sleep_pid" 2>/dev/null || true
+        wait "$sleep_pid" 2>/dev/null || true
+    }
 }
 
 daemon_loop() {
@@ -303,6 +439,7 @@ daemon_loop() {
     unset UGREEN_REQUEST_ID
     trap 'ugreen_log_info "daemon.signal" "收到停止信号" "signal=TERM_OR_INT"; DAEMON_RUN=false' TERM INT
     trap 'reload_runtime' HUP
+    trap ':' USR1
     cli_version=$(led_cli_version)
     ugreen_log_info "daemon.started" "LED 守护循环已启动" \
         "mode=$(settings_get "$SETTINGS_FILE" mode global smart)" "backend=$(led_backend_name)" \
@@ -323,20 +460,30 @@ daemon_loop() {
             LAST_ENABLED="$enabled"
         fi
         if [[ "$enabled" != "true" ]]; then
-            sleep "$interval"
+            if declare -F daemon_sleep >/dev/null; then daemon_sleep "$interval"; else sleep "$interval"; fi
             continue
         fi
         if ! ensure_led_backend; then
-            log_limited "backend" 60 "ERROR LED 控制后端不可用或发生冲突：${LED_LAST_ERROR:-unknown}"
+            local unavail_retry=""
+            if declare -F _led_backend_unavailable_file >/dev/null && [[ -f "$(_led_backend_unavailable_file)" ]]; then
+                read -r unavail_retry < "$(_led_backend_unavailable_file)" || unavail_retry=""
+            fi
+            if [[ "$unavail_retry" == "disabled" ]]; then
+                if [[ "$BACKEND_DISABLED_LOGGED" != "true" ]]; then
+                    BACKEND_DISABLED_LOGGED=true
+                    log "WARN LED 控制后端当前不可用，已暂停灯光写入并保留硬盘/网络状态监测：${LED_LAST_ERROR:-unknown}"
+                fi
+            else
+                log_limited "backend" 60 "ERROR LED 控制后端不可用或发生冲突：${LED_LAST_ERROR:-unknown}"
+            fi
             # Keep disk and network telemetry alive when fnOS lacks the
             # vendor LED driver. The sampling path is independent of LED
             # writes, which stay suppressed until the backend recovers.
-            LED_BACKEND_SKIP_WRITES=true
-            tick_mode_smart || true
-            LED_BACKEND_SKIP_WRITES=false
-            sleep "$interval"
+            sample_runtime_telemetry_only || true
+            if declare -F daemon_sleep >/dev/null; then daemon_sleep "$interval"; else sleep "$interval"; fi
             continue
         fi
+        BACKEND_DISABLED_LOGGED=false
 
         controller_profile=$(hardware_profile_key)
         if [[ "$controller_ready_profile" != "$controller_profile" ]]; then
@@ -344,7 +491,7 @@ daemon_loop() {
                 controller_ready_profile="$controller_profile"
             else
                 log_limited "controller_init" 30 "ERROR LED 控制器初始化失败：${LED_LAST_ERROR:-unknown}"
-                sleep "$interval"
+                if declare -F daemon_sleep >/dev/null; then daemon_sleep "$interval"; else sleep "$interval"; fi
                 continue
             fi
         fi
@@ -360,7 +507,7 @@ daemon_loop() {
             on) tick_mode_on ;;
             smart|*) tick_mode_smart ;;
         esac
-        sleep "$interval"
+        if declare -F daemon_sleep >/dev/null; then daemon_sleep "$interval"; else sleep "$interval"; fi
     done
     [[ -f "$PID_FILE" && "$(cat "$PID_FILE" 2>/dev/null)" == "${BASHPID:-$$}" ]] && rm -f "$PID_FILE"
     ugreen_log_info "daemon.exited" "LED 守护循环已退出" "pid=${BASHPID:-$$}"
