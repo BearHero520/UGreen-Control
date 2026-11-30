@@ -33,7 +33,7 @@ static const struct ugreenctl_led_profile direct_profile={
     .leds=direct_leds,.led_count=1
 };
 static bool direct_fixture, direct_open;
-static unsigned int detects, opens, reads, writes, identifies, closes, scans;
+static unsigned int detects, opens, reads, writes, identifies, closes, scans, compat_fallbacks;
 static unsigned int preflights;
 static int open_error, failed_read_id=-1;
 static int failed_write_id=-1;
@@ -55,7 +55,7 @@ static void expect(bool condition, const char *message)
 
 static void reset(void)
 {
-    detects=opens=reads=writes=identifies=closes=scans=0;
+    detects=opens=reads=writes=identifies=closes=scans=compat_fallbacks=0;
     direct_fixture=direct_open=false;
     preflights=0; normal_available=timer_available=true;
     open_error=0; failed_read_id=-1; mapped=true; expected_map_file=NULL;
@@ -261,6 +261,20 @@ int ugreenctl_disk_scan(const char *product, const char *map_file,
     return 0;
 }
 
+void ugreenctl_disk_apply_compat_fallback(const char *sysfs_root, const char *product,
+                                         struct ugreenctl_disk_scan *scan)
+{
+    expect(strcmp(sysfs_root,"/sys")==0 && strcmp(product,"DXP4800")==0,"compat fallback receives sysfs and DMI");
+    ++compat_fallbacks;
+    if (!scan->disks[0].mapped) {
+        scan->disks[0].mapped=true;
+        scan->disks[0].slot=1;
+        scan->disks[0].led_supported=true;
+        (void)snprintf(scan->disks[0].slot_name,sizeof(scan->disks[0].slot_name),"ata1");
+        (void)snprintf(scan->disks[0].led_id,sizeof(scan->disks[0].led_id),"disk1");
+    }
+}
+
 int ugreenctl_disk_resolve(const struct ugreenctl_disk_scan *scan,
                           const char *selector, const struct ugreenctl_disk **out,
                           char *error, size_t size)
@@ -429,8 +443,15 @@ static void execution_tests(void)
            !strcmp(captured,"device\tinterface\tslot_name\tled\n/dev/sda\tsata\tata1\tdisk1\n"),
            "disk map TSV carries only physical mapping fields with no LED access");
     reset(); mapped=false;
-    expect(capture_cli(4,disk_tsv,false,captured,sizeof(captured))==0 &&
+    expect(capture_cli(4,disk_tsv,false,captured,sizeof(captured))==0 && compat_fallbacks==0 &&
            strstr(captured,"/dev/sda\tsata\t-\t-\n"),"unmapped disks cannot emit a slot or LED");
+    {
+        char *disk_compat_tsv[]={"ugreenctl","disk","map","--tsv","--compat-fallback"};
+        reset(); mapped=false;
+        expect(capture_cli(5,disk_compat_tsv,false,captured,sizeof(captured))==0 && compat_fallbacks==1 &&
+               !strcmp(captured,"device\tinterface\tslot_name\tled\n/dev/sda\tsata\tata1\tdisk1\n"),
+               "disk map --compat-fallback invokes Tier-2 fallback when Tier-1 leaves SATA unmapped");
+    }
     reset();
     expect(ugreenctl_hardware_cli(7,identify)==0 && identifies==0 && opens==0,
            "identify defaults to dry run");

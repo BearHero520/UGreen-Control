@@ -1,6 +1,6 @@
 {
   "archive": "ugreenctl-almighty-0.2.0-linux-x86_64-preview.tar.gz",
-  "archive_sha256": "5a000f4a336c835ee459ffc5ef49010f75aece123b0093da65d7fc37e6009cb3",
+  "archive_sha256": "25eb6098d7174ab198d7efe401c6eab249075aa73f898aa2dbf0f08667756866",
   "artifact_path": ".work-almighty-release/dxp4800gt/release-fnos-20261116",
   "base": {
     "archive": "ugreenctl-almighty-0.2.0-linux-x86_64-preview.tar.gz",
@@ -118,11 +118,11 @@
     "source_type": "application-local-artifact",
     "tag": "local-dxp4800gt-diagnostics-20261115"
   },
-  "checksums_sha256": "6f84e953e59c8788b183001f1d88bc915ba1b492201bf1dc28048d87f6e3ca3c",
+  "checksums_sha256": "7311b6b8cf39f4a8bd58e6d0091cff155d6457ecb012cf15eb45dde5404c55e8",
   "commit": "aff7991ee58709ad34b5afbc2787f0d21300368d",
   "extension_id": "dxp4800gt-fnos-20261116",
   "manifest": "ugreenctl-almighty-0.2.0-linux-x86_64-preview.manifest.json",
-  "manifest_sha256": "ec01776eb22281d8c4ff425c3e50718e9676816e078c9bc966caf339e731aec4",
+  "manifest_sha256": "fe56e412edf29ee0fc56a585d8e19fca3f943e9373e8843e6d65d1046924f680",
   "repository": "BearHero520/UGREEN-NAS-Hardware",
   "source_type": "application-local-artifact",
   "tag": "local-dxp4800gt-fnos-20261116"

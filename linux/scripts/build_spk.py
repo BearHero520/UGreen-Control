@@ -19,7 +19,7 @@ from portable_runtime import verify_payload
 
 PACKAGE = "UGreenToolbox"
 ACCOUNT = "ugreen-toolbox"
-VERSION = "3.0.1-1006"
+VERSION = "3.0.1-1007"
 DESKTOP_APP = "SYNO.SDS.App.UGreenToolbox.Instance"
 
 

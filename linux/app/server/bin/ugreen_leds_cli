@@ -1,10 +1,10 @@
 #!/bin/bash
 # Compatibility entry point for the bundled LED controller.
 #
-# Normal models stay on the pinned compatibility ELF. DH2600 with an explicit
-# N76 selector is translated to the upstream ugreenctl set/status interface so
-# the application can use the documented direct protocol without implementing
-# I2C access in the application layer.
+# Normal models stay on the pinned compatibility ELF. DH2600 and DXP480T Plus
+# with an explicit N76 selector are translated to the upstream ugreenctl
+# set/status interface so the application can use the documented direct
+# protocol without implementing I2C access in the application layer.
 
 set -u
 
@@ -32,7 +32,7 @@ if [[ -z "$direct_spec" ]]; then
     for arg in "${args[@]}"; do
         if [[ "$arg" == "--help" || "$arg" == "-h" ]]; then
             "$LEGACY_CLI" "${args[@]}"
-            printf '%s\n' 'N76: --n76-direct BUS:0x31 (or BUS:0x26) enables DH2600 direct mode when the vendor LED driver is absent.'
+            printf '%s\n' 'N76: --n76-direct BUS:0x31 (or BUS:0x26) enables DH2600/DXP480T Plus direct mode when the vendor LED driver is absent.'
             exit $?
         fi
     done
@@ -40,16 +40,24 @@ if [[ -z "$direct_spec" ]]; then
 fi
 
 product=""
-if [[ -r /sys/class/dmi/id/product_name ]]; then
-    product=$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)
-fi
+for dmi_file in /sys/class/dmi/id/product_name /sys/devices/virtual/dmi/id/product_name; do
+    if [[ -r "$dmi_file" ]]; then
+        product=$(cat "$dmi_file" 2>/dev/null || true)
+        [[ -n "$product" ]] && break
+    fi
+done
 
-# The upstream direct planner is intentionally limited to exact N76 models.
-# DXP480T retains the legacy compatibility path until its dedicated page is
-# migrated. DH2600 is handled below with the official palette and bit layout.
-if [[ "$product" != "DH2600" ]]; then
-    exec "$LEGACY_CLI" "${args[@]}" --n76-direct "$direct_spec"
-fi
+# The upstream direct planner is intentionally limited to exact N76 models
+# (DH2600 and DXP480T Plus) with the official palette and bit layout.
+product_norm="${product^^}"
+product_norm="${product_norm#"${product_norm%%[![:space:]]*}"}"
+product_norm="${product_norm%"${product_norm##*[![:space:]]}"}"
+is_dh2600=false
+case "$product_norm" in
+    DH2600|"UGREEN DH2600"|"UGREEN-DH2600") is_dh2600=true ;;
+    DXP480T|"DXP480T PLUS"|"UGREEN DXP480T"|"UGREEN DXP480T PLUS"|"UGREEN-DXP480T"|"UGREEN-DXP480T-PLUS") ;;
+    *) exec "$LEGACY_CLI" "${args[@]}" --n76-direct "$direct_spec" ;;
+esac
 
 set -- "${args[@]}"
 
@@ -126,7 +134,7 @@ while (($#)); do
             shift 2
             ;;
         -breath)
-            echo "DH2600 N76 direct does not support arbitrary breath timing" >&2
+            echo "N76 direct does not support arbitrary breath timing" >&2
             exit 3
             ;;
         --*)
@@ -160,9 +168,12 @@ else
     command=("$UGREENCTL" led set "${targets[@]}" --mode "$mode")
     [[ "$mode" != off ]] && command+=(--color "$color")
     [[ "$mode" == blink ]] && command+=(--on-ms "$on_ms" --off-ms "$off_ms")
-    # DH2600 brightness is binary. The direct planner uses mode on/off and
-    # must not receive the compatibility UI's 0..255 intensity value.
-    [[ "$mode" != off && -n "$brightness" ]] && :
+    # DH2600 brightness is binary. DXP480T Plus supports N76 intensity 2..254.
+    if [[ "$is_dh2600" == false && "$mode" != off && -n "$brightness" ]]; then
+        if (( brightness >= 2 && brightness <= 254 )); then
+            command+=(--brightness "$brightness")
+        fi
+    fi
     [[ "$force" == true ]] && command+=(--force)
     [[ "$apply" == true ]] && command+=(--apply)
     [[ "$json" == true ]] && command+=(--json)
