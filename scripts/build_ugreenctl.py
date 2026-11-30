@@ -164,12 +164,49 @@ def download_assets(lock, directory):
                         '--dir', str(directory), '--pattern', lock['archive'], '--pattern', lock['manifest'],
                         '--pattern', 'SHA256SUMS'], check=True)
 
+def verify_committed(server=SERVER):
+    """Verify the committed hardware payload against its import receipt.
+
+    CI has no access to the local pinned Almighty artifact, so it must not
+    re-import the release. Instead it checks that every committed binary and
+    model plugin still matches the immutable digests recorded by
+    install_release(), plus the compatibility wrapper checksum file.
+    """
+    receipt_path = server / 'lib/ugreenctl/build-info.json'
+    if not receipt_path.is_file():
+        raise SystemExit('缺少已提交载荷回执: lib/ugreenctl/build-info.json')
+    receipt = json.loads(receipt_path.read_text(encoding='utf-8'))
+    files = receipt.get('files') or {}
+    if not files:
+        raise SystemExit('载荷回执缺少文件摘要')
+    for name, expected in files.items():
+        path = server / ('lib/ugreenctl' if name.startswith('models/') else 'bin') / name
+        if not path.is_file():
+            raise SystemExit(f'缺少已提交载荷: {path.relative_to(server)}')
+        if digest(path.read_bytes()) != expected:
+            raise SystemExit(f'已提交载荷摘要不一致: {path.relative_to(server)}')
+    wrapper = server / 'bin/ugreen_leds_cli'
+    sha_file = server / 'bin/ugreen_leds_cli.sha256'
+    if sha_file.is_file():
+        recorded = (sha_file.read_text(encoding='ascii').split() or [''])[0]
+        if recorded != digest(wrapper.read_bytes()):
+            raise SystemExit('ugreen_leds_cli.sha256 与兼容入口摘要不一致')
+    print(f'Verified committed payload: {len(files)} files, all receipt digests match')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--asset-dir', type=Path)
     parser.add_argument('--runtime-root', type=Path, default=SOURCE / 'firmware-inbox/work/almighty-tools' if os.name == 'nt' else None)
     parser.add_argument('--check-only', action='store_true')
+    parser.add_argument('--verify-committed', action='store_true',
+                        help='只校验已提交载荷与导入回执，不读取本地 Almighty 产物（CI 用）')
     args = parser.parse_args()
+    if args.verify_committed:
+        if args.asset_dir is not None or args.check_only:
+            parser.error('--verify-committed 不能与其他导入选项同时使用')
+        verify_committed()
+        return
     lock = json.loads(LOCK_FILE.read_text(encoding='utf-8'))
     with tempfile.TemporaryDirectory(prefix='almighty-download-') as temporary:
         directory = args.asset_dir or Path(temporary)
