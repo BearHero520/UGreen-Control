@@ -41,8 +41,10 @@ jobs:
             bash "$test_file"
           done
 
-      - name: Build bundled UGREEN-NAS-Hardware control CLI
-        run: python3 scripts/build_ugreenctl.py
+      - name: Verify bundled UGREEN-NAS-Hardware control CLI
+        # The pinned Almighty artifact only exists in local work directories, so
+        # CI verifies the committed payload against the import receipt instead.
+        run: python3 scripts/build_ugreenctl.py --verify-committed
 
       - name: Resolve version
         id: version

@@ -412,6 +412,9 @@ unset UGREEN_PRODUCT_VERSION
 fi
 
 export UGREEN_PRODUCT_NAME="DXP4800 GT" UGREEN_PRODUCT_VERSION="DXP4800 GT V1.0 20260429"
+# A real DXP4800 GT is a different device: start from an empty settings file so
+# the DXP2800 WOL interface selection above cannot leak into the GT scenario.
+rm -f "$TRIM_PKGVAR/settings.conf"
 export TEST_GT_WOL_STATE="$TMP/gt-wol-state"
 printf 'off\n' > "$TEST_GT_WOL_STATE"
 
