@@ -17,14 +17,42 @@ export type MappingItem = {
   led?: string;
   transport?: string;
   slot_name?: string;
+  mapping_source?: string;
   state?: string;
   read_kbps?: number;
   write_kbps?: number;
 };
 
+const mappingSourceLabels: Record<string, string> = {
+  'verified-topology': '物理拓扑',
+  'compat-fallback': '兼容顺序',
+  'saved-auto': '缓存映射',
+  'manual-position': '手动槽位',
+  'manual-disk': '手动序列号',
+};
+
+export function mappingSourceLabel(source?: string) {
+  return source ? mappingSourceLabels[source] || '' : '';
+}
+
 export function diskLedLabel(item: MappingItem) {
   if (item.led) return item.transport === 'u2' ? `${item.led} · U.2` : item.led;
-  return item.transport === 'nvme' && item.slot_name ? '无独立灯' : '未映射';
+  return item.transport === 'nvme' ? '无独立灯' : '未映射';
+}
+
+export function sortMappingItems(items: MappingItem[]) {
+  const diskNumber = (led?: string) => {
+    const match = /^disk(\d+)$/.exec(led || '');
+    return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
+  };
+  return [...items].sort((a, b) => {
+    const numA = diskNumber(a.led);
+    const numB = diskNumber(b.led);
+    if (numA !== numB) return numA - numB;
+    if (Boolean(a.led) !== Boolean(b.led)) return a.led ? -1 : 1;
+    if ((a.transport === 'nvme') !== (b.transport === 'nvme')) return a.transport === 'nvme' ? -1 : 1;
+    return String(a.device || '').localeCompare(String(b.device || ''), undefined, { numeric: true });
+  });
 }
 
 const modeLabels: Record<string, string> = { off: '关闭全部', on: '开启全部', smart: '智能模式' };
@@ -50,6 +78,7 @@ export function OverviewPage({
   onDevices: () => void;
 }) {
   const running = status?.daemon === 'running';
+  const orderedMapping = sortMappingItems(mapping);
   const network = status?.network_label || networkLabels[status?.network || ''] || status?.network || '未知';
   const networkDebug = status
     ? `国内：${Number(status.net_domestic) ? '可达' : '不可达'} · 外网：${Number(status.net_overseas) ? '可达' : '不可达'}`
@@ -101,7 +130,7 @@ export function OverviewPage({
             <table className="data-table">
               <thead><tr><th>设备</th><th>盘位</th><th>状态</th><th>读取</th><th>写入</th></tr></thead>
               <tbody>
-                {mapping.length ? mapping.map((item, index) => (
+                {orderedMapping.length ? orderedMapping.map((item, index) => (
                   <tr key={`${item.device || 'disk'}-${index}`}>
                     <td>{item.device || '—'}</td><td>{diskLedLabel(item)}</td><td><StateChip state={item.state} /></td>
                     <td>{formatRate(item.read_kbps)}</td><td>{formatRate(item.write_kbps)}</td>

@@ -66,4 +66,49 @@ grep -Fq -- 'disk1 -color 0 255 0 -blink 250 250 -brightness 128 --n76-direct 4:
     exit 1
 }
 
-echo 'DH2600 N76 direct test passed'
+# Verify DXP480T Plus also falls back to --n76-direct 0:0x26 when sysfs driver is absent.
+led_backend_reset
+rm -f "$LED_API_CACHE_DIR"/*.state
+: > "$CLI_LOG"
+settings_set "$SETTINGS_FILE" hardware profile dxp480t_plus
+cat > "$MOCK_CLI" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CLI_LOG"
+case "$*" in
+    *'power -status --n76-direct 0:0x26'*)
+        printf '%s\n' 'power: mode=unknown brightness=unknown color=unknown timing=unknown'
+        exit 0
+        ;;
+    *'power -color 255 128 0 -blink 250 250 --n76-direct 0:0x26 --force --apply'*)
+        printf '%s\n' 'ok'
+        exit 0
+        ;;
+esac
+printf '%s\n' 'unexpected mock command' >&2
+exit 3
+EOF
+chmod +x "$MOCK_CLI"
+export UGREEN_N76_BUS_CANDIDATES=0
+
+led_backend_select >/dev/null || {
+    echo 'FAIL: DXP480T Plus did not select n76-direct backend' >&2
+    exit 1
+}
+[[ "$LED_BACKEND_ACTIVE" == "n76-direct" ]] || {
+    echo 'FAIL: DXP480T Plus active backend was not n76-direct' >&2
+    exit 1
+}
+[[ "$LED_N76_DIRECT_SPEC" == 0:0x26 ]] || {
+    echo 'FAIL: DXP480T Plus did not select 0:0x26 candidate' >&2
+    exit 1
+}
+led_set_power26_effect orange fast || {
+    echo 'FAIL: DXP480T Plus n76-direct orange blink failed' >&2
+    exit 1
+}
+grep -Fq -- 'power -color 255 128 0 -blink 250 250 --n76-direct 0:0x26 --force --apply' "$CLI_LOG" || {
+    echo 'FAIL: DXP480T Plus n76-direct command mismatch' >&2
+    exit 1
+}
+
+echo 'DH2600 and DXP480T Plus N76 direct tests passed'

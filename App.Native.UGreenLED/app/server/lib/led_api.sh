@@ -71,7 +71,7 @@ led_cli_available() {
 
 led_cli_version() {
     led_cli_available || { printf 'unavailable\n'; return; }
-    printf '%s\n' "${UGREEN_CLI_RELEASE:-local-mcu-resilience-20261125-upstream-map}"
+    printf '%s\n' "${UGREEN_CLI_RELEASE:-local-mcu-resilience-20261129-n76-batch}"
 }
 
 ensure_cli() {
@@ -111,16 +111,30 @@ _led_backend_read_unavailable() {
 }
 
 _led_backend_mark_unavailable() {
-    local message="$1" ttl="${LED_BACKEND_UNAVAILABLE_TTL:-0}" now file tmp retry
+    local message="$1" ttl="${LED_BACKEND_UNAVAILABLE_TTL:-0}" now file tmp retry prev_attempts=0 backoff
     [[ "$ttl" =~ ^[0-9]+$ ]] || ttl=0
+    file=$(_led_backend_unavailable_file)
+    if [[ -f "$file" ]]; then
+        prev_attempts=$(sed -n '3p' "$file" 2>/dev/null || echo 0)
+        [[ "$prev_attempts" =~ ^[0-9]+$ ]] || prev_attempts=0
+    fi
+    prev_attempts=$((prev_attempts + 1))
     retry=disabled
     if (( ttl > 0 )); then
         now=$(date +%s)
         retry=$((now + ttl))
+    elif [[ ! "$message" =~ (expected\ LED\ class\ node|no\ LED\ protocol\ profile|missing\ or\ not\ executable) ]]; then
+        now=$(date +%s)
+        case "$prev_attempts" in
+            1) backoff=15 ;;
+            2) backoff=30 ;;
+            3) backoff=60 ;;
+            *) backoff=120 ;;
+        esac
+        retry=$((now + backoff))
     fi
-    file=$(_led_backend_unavailable_file)
     tmp="${file}.tmp.${BASHPID:-$$}"
-    printf '%s\n%s\n' "$retry" "$message" > "$tmp" && mv -f "$tmp" "$file"
+    printf '%s\n%s\n%s\n' "$retry" "$message" "$prev_attempts" > "$tmp" && mv -f "$tmp" "$file"
     LED_LAST_ERROR="$message"
 }
 
@@ -211,7 +225,7 @@ _led_cli_run_raw_unlocked() {
         fi
     fi
     if command -v timeout >/dev/null 2>&1; then
-        if output=$(timeout 5 "$UGREEN_CLI" "$raw" "$@" "${direct_args[@]}" "${access[@]}" 2>&1); then rc=0; else rc=$?; fi
+        if output=$(timeout 10 "$UGREEN_CLI" "$raw" "$@" "${direct_args[@]}" "${access[@]}" 2>&1); then rc=0; else rc=$?; fi
     else
         if output=$("$UGREEN_CLI" "$raw" "$@" "${direct_args[@]}" "${access[@]}" 2>&1); then rc=0; else rc=$?; fi
     fi
@@ -248,19 +262,29 @@ led_initialize_controller() {
     _led_cli_run_raw snapshot power -initialize-idx6012 >/dev/null
 }
 
-# The bundled CLI adapter maps DH2600 RGB settings to the official white/orange
-# N76 palette. Direct mode still rejects arbitrary breath timing.
+# The bundled CLI adapter maps N76 RGB settings to the official white/orange
+# palette when N76 direct mode is active. Direct mode still rejects arbitrary
+# breath timing, and sysfs compatibility mode keeps existing color preservation.
 led_cli_power26_apply() {
     local color="$1" effect="$2"
-    if [[ "$effect" != off && "$color" != preserve ]]; then
-        led_set_error "Almighty compatibility CLI does not support N76 color selection"
-        return 2
+    local -a color_args=()
+    if [[ "$effect" != off ]]; then
+        if [[ "$LED_BACKEND_ACTIVE" == "n76-direct" || -n "$LED_N76_DIRECT_SPEC" ]]; then
+            case "$color" in
+                preserve|white) color_args=(-color 255 255 255) ;;
+                orange) color_args=(-color 255 128 0) ;;
+                *) led_set_error "N76 direct only supports preserve, white, or orange"; return 2 ;;
+            esac
+        elif [[ "$color" != preserve ]]; then
+            led_set_error "Almighty compatibility CLI does not support N76 color selection"
+            return 2
+        fi
     fi
     case "$effect" in
         off) led_cli_run power -off ;;
-        steady) led_cli_run power -on ;;
-        fast) led_cli_run power -blink 250 250 ;;
-        slow) led_cli_run power -blink 1000 1000 ;;
+        steady) led_cli_run power "${color_args[@]}" -on ;;
+        fast) led_cli_run power "${color_args[@]}" -blink 250 250 ;;
+        slow) led_cli_run power "${color_args[@]}" -blink 1000 1000 ;;
         *) led_set_error "Almighty N76 does not support this effect: $effect"; return 2 ;;
     esac
 }
@@ -457,6 +481,84 @@ led_set_off() {
     _led_serialized _led_set_off_unlocked "$@"
 }
 
+led_set_batch_off() {
+    led_write_suppressed && return 0
+    _led_serialized _led_set_batch_off_unlocked "$@"
+}
+
+_led_set_batch_off_unlocked() {
+    local led raw
+    local -a pending=() raw_targets=()
+    led_write_suppressed && return 0
+    if led_power26_profile; then
+        _led_set_off_unlocked power
+        return
+    fi
+    ensure_led_backend || return 1
+    for led in "$@"; do
+        [[ -n "$led" ]] || continue
+        [[ "$(led_read_cached_state "$led")" == "off" ]] && continue
+        raw=$(led_cli_name "$led")
+        [[ -n "$raw" ]] || continue
+        pending+=("$led")
+        raw_targets+=("$raw")
+    done
+    (( ${#pending[@]} == 0 )) && return 0
+    if (( ${#pending[@]} == 1 )); then
+        _led_set_off_unlocked "${pending[0]}"
+        return
+    fi
+    if _led_cli_run_raw snapshot "${raw_targets[@]}" -off >/dev/null 2>&1; then
+        for led in "${pending[@]}"; do
+            led_write_cached_state "$led" off || true
+        done
+        return 0
+    fi
+    for led in "${pending[@]}"; do
+        _led_set_off_unlocked "$led" || true
+    done
+}
+
+led_set_batch_color() {
+    led_write_suppressed && return 0
+    _led_serialized _led_set_batch_color_unlocked "$@"
+}
+
+_led_set_batch_color_unlocked() {
+    local r="${1:-}" g="${2:-}" b="${3:-}" brightness="${4:-64}" led raw key
+    local -a pending=() raw_targets=()
+    shift 4 2>/dev/null || return 2
+    led_write_suppressed && return 0
+    if led_power26_profile; then
+        _led_set_color_unlocked power "$r" "$g" "$b" "$brightness"
+        return
+    fi
+    ensure_led_backend || return 1
+    key="${r},${g},${b},${brightness}"
+    for led in "$@"; do
+        [[ -n "$led" ]] || continue
+        [[ "$(led_read_cached_state "$led")" == "$key" ]] && continue
+        raw=$(led_cli_name "$led")
+        [[ -n "$raw" ]] || continue
+        pending+=("$led")
+        raw_targets+=("$raw")
+    done
+    (( ${#pending[@]} == 0 )) && return 0
+    if (( ${#pending[@]} == 1 )); then
+        _led_set_color_unlocked "${pending[0]}" "$r" "$g" "$b" "$brightness"
+        return
+    fi
+    if _led_cli_run_raw snapshot "${raw_targets[@]}" -color "$r" "$g" "$b" -brightness "$brightness" -on >/dev/null 2>&1; then
+        for led in "${pending[@]}"; do
+            led_write_cached_state "$led" "$key" || true
+        done
+        return 0
+    fi
+    for led in "${pending[@]}"; do
+        _led_set_color_unlocked "$led" "$r" "$g" "$b" "$brightness" || return 1
+    done
+}
+
 _led_set_off_unlocked() {
     local led="${1:-}"
     [[ -n "$led" ]] || { led_set_error "LED target is empty"; return 2; }
@@ -513,9 +615,19 @@ _led_set_power26_effect_unlocked() {
     local key
     led_write_suppressed && return 0
     led_power26_profile || { led_set_error "DXP480T power protocol is not active for this model"; return 2; }
-    case "$color" in preserve) ;; *) [[ "$effect" == off ]] || { led_set_error "N76 color selection is unsupported by this release"; return 2; } ;; esac
     case "$effect" in off|steady|fast|slow) ;; *) return 2 ;; esac
     ensure_led_backend || return 1
+    if [[ "$effect" != off ]]; then
+        if [[ "$LED_BACKEND_ACTIVE" == "n76-direct" || -n "$LED_N76_DIRECT_SPEC" ]]; then
+            case "$color" in
+                preserve|white|orange) ;;
+                *) led_set_error "N76 direct only supports preserve, white, or orange"; return 2 ;;
+            esac
+        elif [[ "$color" != preserve ]]; then
+            led_set_error "N76 color selection is unsupported by this release"
+            return 2
+        fi
+    fi
     key="power26,${color},${effect}"
     [[ "$(led_read_cached_state power)" == "$key" ]] && return 0
     led_cli_power26_apply "$color" "$effect" >/dev/null || return 1
@@ -568,6 +680,7 @@ led_all_status() {
     led_backend_select >/dev/null || return 1
     echo "backend: $(led_backend_name)"
     for led in power $(led_list_network_slots 2>/dev/null) $(led_list_disk_slots 2>/dev/null); do
+        [[ -n "$led" ]] || continue
         logical_leds+=("$led")
         raw_leds+=("$(led_cli_name "$led")")
     done

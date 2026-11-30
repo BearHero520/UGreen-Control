@@ -494,6 +494,45 @@ static void test_firmware_controller_role_layouts(void)
     CHECK(!find_disk(&scan, "sda")->mapped && !find_disk(&scan, "sdz")->mapped);
     teardown();
 
+    /* Real DX4600 topology: Intel 8086:4dd3 two-port + Marvell 1b4b:9215 four-port (local 1..2 routed, 3..4 empty). */
+    setup();
+    add_sata_controller("0000:02:00.0", 0x1b4b, 0x9215, 4, asm_a);
+    add_sata_controller("0000:00:17.0", 0x8086, 0x4dd3, 2, intel_ports);
+    add_disk("sda", "0000:00:17.0", 12, 1, 10, "DX4600-BAY1");
+    add_disk("sdb", "0000:00:17.0", 67, 2, 11, "DX4600-BAY2");
+    add_disk("sdc", "0000:02:00.0", 103, 1, 12, "DX4600-BAY3");
+    add_disk("sdd", "0000:02:00.0", 32, 2, 13, "DX4600-BAY4");
+    for (i = 0; i < sizeof(four_models)/sizeof(four_models[0]); ++i) {
+        CHECK(ugreenctl_disk_scan_at(fixture, four_models[i], NULL, &scan, error, sizeof(error)) == 0);
+        CHECK(find_disk(&scan, "sda")->mapped && find_disk(&scan, "sda")->slot == 1);
+        CHECK(find_disk(&scan, "sdb")->mapped && find_disk(&scan, "sdb")->slot == 2);
+        CHECK(find_disk(&scan, "sdc")->mapped && find_disk(&scan, "sdc")->slot == 3);
+        CHECK(find_disk(&scan, "sdd")->mapped && find_disk(&scan, "sdd")->slot == 4);
+    }
+    /* Unrouted Marvell ports 3..4 must never map to a chassis slot, nor may 6-bay models accept 1b4b:9215 without evidence. */
+    add_disk("sde", "0000:02:00.0", 91, 3, 14, "MARVELL-PORT3");
+    CHECK(ugreenctl_disk_scan_at(fixture, "DX4600", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(find_disk(&scan, "sda")->slot == 1 && find_disk(&scan, "sdc")->slot == 3);
+    CHECK(!find_disk(&scan, "sde")->mapped && find_disk(&scan, "sde")->slot == 0);
+    CHECK(ugreenctl_disk_scan_at(fixture, "UGREEN DX4600", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(find_disk(&scan, "sda")->slot == 1 && find_disk(&scan, "sdd")->slot == 4);
+    CHECK(ugreenctl_disk_scan_at(fixture, "UGREEN DX4600 extra", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(!find_disk(&scan, "sda")->mapped);
+    CHECK(ugreenctl_disk_scan_at(fixture, "DXP6800 Pro", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(!find_disk(&scan, "sda")->mapped && !find_disk(&scan, "sdc")->mapped);
+    /* ASM1064 / ASM1164 / 88SE9235 4-port secondary chips also map local 1..2 to bays 3..4 on 4-bay models. */
+    snprintf(path, sizeof(path), "%s/bus/pci/devices/0000:02:00.0/vendor", fixture);
+    write_file(path, "0x1b21\n");
+    snprintf(path, sizeof(path), "%s/bus/pci/devices/0000:02:00.0/device", fixture);
+    write_file(path, "0x1064\n");
+    CHECK(ugreenctl_disk_scan_at(fixture, "DX4700+", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(find_disk(&scan, "sda")->slot == 1 && find_disk(&scan, "sdc")->slot == 3 && !find_disk(&scan, "sde")->mapped);
+    snprintf(path, sizeof(path), "%s/class/ata_port/ata5", fixture);
+    CHECK(unlink(path) == 0);
+    CHECK(ugreenctl_disk_scan_at(fixture, "DX4600", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(!find_disk(&scan, "sda")->mapped && !find_disk(&scan, "sdc")->mapped);
+    teardown();
+
     setup();
     add_sata_controller("0000:00:17.0", 0x8086, 0x51d3, 2, intel_ports);
     add_asm1164("0000:98:00.0", asm_a);
@@ -766,8 +805,14 @@ static void test_dxp2800_em_single_controller(void)
     CHECK(!strcmp(scan.profile, "DXP2800")); /* Exact single-controller profile label, not a guessed board revision. */
     write_file(path, "DXP2800 V1.2 251215 extra\n");
     check_singleton_unknown("DXP2800");
-    write_file(path, "EM_DXP2800_V1.0.25\n");
+    write_file(path, "EM_DXP2800_V1.0.25 extra\n");
     check_singleton_unknown("DXP2800");
+    write_file(path, "EM_DXP2800_V1.0.25\n");
+    CHECK(ugreenctl_disk_scan_at(fixture, "DXP2800", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(scan.profile_known && scan.count == 1 && find_disk(&scan, "sdz")->slot == 2);
+    write_file(path, "DXP2800 V1.3 260501\n");
+    CHECK(ugreenctl_disk_scan_at(fixture, "DXP2800", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(scan.profile_known && scan.count == 1 && find_disk(&scan, "sdz")->slot == 2);
     write_file(path, "EM_DXP2800_V1.0.24\n");
     CHECK(ugreenctl_disk_scan_at(fixture, "DXP2800", NULL, &scan, error, sizeof(error)) == 0);
     CHECK(scan.profile_known && scan.count == 1 && find_disk(&scan, "sdz")->slot == 2);
@@ -1230,6 +1275,38 @@ static void test_calibration(void)
     teardown();
 }
 
+static void test_compat_fallback_tier2(void)
+{
+    static const unsigned int ports_a[] = {11, 22}, ports_b[] = {33, 44, 55, 66};
+    struct ugreenctl_disk_scan scan;
+    char error[256], path[4096];
+    /* Unknown third-party SATA controller on a 6-bay model: Tier-1 leaves unmapped, Tier-2 maps 0,1->5,6 and 2..5->1..4. */
+    setup();
+    add_sata_controller("0000:00:17.0", 0x9999, 0x0001, 2, ports_a);
+    add_sata_controller("0000:04:00.0", 0x9999, 0x0002, 4, ports_b);
+    add_disk("sda", "0000:00:17.0", 11, 1, 0, "BAY5");
+    add_disk("sdb", "0000:04:00.0", 33, 1, 2, "BAY1");
+    add_disk("sdc", "0000:04:00.0", 66, 4, 5, "BAY4");
+    CHECK(ugreenctl_disk_scan_at(fixture, "DXP6800 Max", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(!find_disk(&scan, "sda")->mapped);
+    ugreenctl_disk_apply_compat_fallback(fixture, "DXP6800 Max", &scan);
+    CHECK(scan.profile_known && find_disk(&scan, "sda")->slot == 5);
+    CHECK(find_disk(&scan, "sdb")->slot == 1 && find_disk(&scan, "sdc")->slot == 4);
+    CHECK(!strcmp(find_disk(&scan, "sda")->mapping_source, "compat-hctl-fallback"));
+    /* Missing empty ata_port symlink falls back cleanly to SCSI host H:0:0:0 order. */
+    snprintf(path, sizeof(path), "%s/class/ata_port/ata22", fixture);
+    CHECK(unlink(path) == 0);
+    CHECK(ugreenctl_disk_scan_at(fixture, "DXP6800 Pro", NULL, &scan, error, sizeof(error)) == 0);
+    CHECK(!find_disk(&scan, "sda")->mapped);
+    ugreenctl_disk_apply_compat_fallback(fixture, "DXP6800 Pro", &scan);
+    CHECK(find_disk(&scan, "sda")->slot == 5 && find_disk(&scan, "sdb")->slot == 1 && find_disk(&scan, "sdc")->slot == 4);
+    /* Shared U.2/SATA GT models must NEVER fall back to HCTL. */
+    CHECK(ugreenctl_disk_scan_at(fixture, "DXP4800 GT", NULL, &scan, error, sizeof(error)) == 0);
+    ugreenctl_disk_apply_compat_fallback(fixture, "DXP4800 GT", &scan);
+    CHECK(!find_disk(&scan, "sda")->mapped && !find_disk(&scan, "sdb")->mapped);
+    teardown();
+}
+
 #endif
 
 int main(void)
@@ -1254,6 +1331,7 @@ int main(void)
     test_nvme_namespace_aliases();
     test_hotplug_inventory_recheck();
     test_calibration();
+    test_compat_fallback_tier2();
 #endif
     puts("disk mapping tests passed");
     return 0;

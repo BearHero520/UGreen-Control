@@ -150,6 +150,7 @@ class PreviewApiTests(unittest.TestCase):
             "/driver/unload?confirm=unload-driver",
             "/mode?mode=off",
             "/remap",
+            "/hardware/reprobe",
             "/daemon/start",
             "/daemon/stop",
         ]
@@ -414,6 +415,19 @@ class PreviewApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(payload["ok"])
         self.assertFalse(payload["running"])
+
+    def test_mapping_source_and_hardware_reprobe(self) -> None:
+        preview.STATE.configure_profile("dxp6800")
+        status, payload, _ = self.request("GET", "/mapping")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(all(item["mapping_source"] == "verified-topology" for item in payload["mapping"]))
+
+        status, payload, _ = self.request("POST", "/hardware/reprobe")
+        self.assertEqual(status, 200)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["backend_active"], "cli")
+        self.assertEqual(payload["disk_count"], 6)
 
     def test_unhandled_preview_exception_is_json(self) -> None:
         original: Callable[[str], None] = preview.STATE.set_mode

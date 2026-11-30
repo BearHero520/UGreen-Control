@@ -1,14 +1,39 @@
 #!/bin/bash
 # 根据配置应用灯光（依赖 led_api.sh settings.sh）
 
+default_section_color() {
+    case "${1}:${2}" in
+        disk:active) echo "0 255 0" ;;
+        disk:idle) echo "255 255 0" ;;
+        disk:standby) echo "0 100 255" ;;
+        disk:deep_sleep) echo "40 0 80" ;;
+        disk:offline) echo "off" ;;
+        netdev:disconnected) echo "255 0 0" ;;
+        netdev:connected) echo "0 80 255" ;;
+        netdev:vpn) echo "160 0 255" ;;
+        *) echo "128 128 128" ;;
+    esac
+}
+
+resolve_disk_state_led_spec() {
+    local state_key="$1" settings="$2" color brightness
+    color=$(settings_get "$settings" disk_colors "$state_key" "$(default_section_color disk "$state_key")")
+    brightness=$(settings_get "$settings" disk_brightness "$state_key" "64")
+    if [[ -z "$color" || "$color" == "off" || "$brightness" == "0" ]]; then
+        printf 'off|0\n'
+    else
+        printf '%s|%s\n' "$color" "$brightness"
+    fi
+}
+
 apply_color_from_settings() {
     local led="$1" section="$2" state_key="$3" settings="$4"
     local color brightness
 
-    color=$(settings_get "$settings" "${section}_colors" "$state_key" "")
+    color=$(settings_get "$settings" "${section}_colors" "$state_key" "$(default_section_color "$section" "$state_key")")
     brightness=$(settings_get "$settings" "${section}_brightness" "$state_key" "64")
 
-    if [[ "$color" == "off" || "$brightness" == "0" ]]; then
+    if [[ -z "$color" || "$color" == "off" || "$brightness" == "0" ]]; then
         led_set_off "$led"
         return 0
     fi
@@ -32,7 +57,7 @@ activity_blink_period() {
 apply_color_blink_from_settings() {
     local led="$1" section="$2" state_key="$3" settings="$4" period_ms="$5"
     local color brightness on_ms
-    color=$(settings_get "$settings" "${section}_colors" "$state_key" "")
+    color=$(settings_get "$settings" "${section}_colors" "$state_key" "$(default_section_color "$section" "$state_key")")
     brightness=$(settings_get "$settings" "${section}_brightness" "$state_key" "64")
     if [[ -z "$color" || "$color" == "off" || "$brightness" == "0" ]]; then
         led_set_off "$led"
@@ -69,9 +94,18 @@ apply_netdev_activity() {
     apply_color_blink_from_settings "$led" "netdev" "$state" "$settings" "$period"
 }
 
+resolve_power26_color() {
+    local settings="$1" color="preserve"
+    if [[ "${LED_BACKEND_ACTIVE:-}" == "n76-direct" || -n "${LED_N76_DIRECT_SPEC:-}" ]]; then
+        color=$(settings_get "$settings" power26 color "preserve")
+        case "$color" in preserve|white|orange) ;; *) color="preserve" ;; esac
+    fi
+    printf '%s\n' "$color"
+}
+
 apply_power26_from_settings() {
     local settings="$1" color effect
-    color=preserve
+    color=$(resolve_power26_color "$settings")
     effect=$(settings_get "$settings" power26 effect "steady")
     case "$effect" in steady|fast|slow) ;; network) effect="steady" ;; *) effect="steady" ;; esac
     led_set_power26_effect "$color" "$effect"
@@ -93,7 +127,7 @@ power26_network_effect() {
 
 apply_power26_network_activity() {
     local settings="$1" speed="${2:-0}" color threshold effect
-    color=preserve
+    color=$(resolve_power26_color "$settings")
     threshold=$(settings_get "$settings" power26 network_threshold_kbps "32")
     effect=$(power26_network_effect "$speed" "$threshold")
     led_set_power26_effect "$color" "$effect"
@@ -125,13 +159,24 @@ apply_power_all_on() {
 
 led_all_off_full() {
     local s
+    local -a slots=()
     for s in power $(led_list_network_slots 2>/dev/null) $(led_list_disk_slots 2>/dev/null); do
-        led_set_off "$s" 2>/dev/null
+        [[ "${DAEMON_RUN:-true}" == "true" ]] || return 0
+        slots+=("$s")
     done
+    if declare -F led_set_batch_off >/dev/null; then
+        led_set_batch_off "${slots[@]}" 2>/dev/null
+    else
+        for s in "${slots[@]}"; do
+            [[ "${DAEMON_RUN:-true}" == "true" ]] || return 0
+            led_set_off "$s" 2>/dev/null
+        done
+    fi
 }
 
 led_all_on_full() {
     local settings="${1:-}" s color brightness
+    local -a slots=() rgb=()
     if [[ -n "$settings" ]] && declare -F hardware_power26_controller >/dev/null && hardware_power26_controller; then
         apply_power26_from_settings "$settings"
         return
@@ -142,7 +187,17 @@ led_all_on_full() {
         color=$(settings_get "$settings" power all_on_color "200 200 200")
         brightness=$(settings_get "$settings" disk_brightness active "96")
     fi
+    read -r -a rgb <<< "$color"
     for s in power $(led_list_network_slots 2>/dev/null) $(led_list_disk_slots 2>/dev/null); do
-        led_set_color "$s" $color "$brightness"
+        [[ "${DAEMON_RUN:-true}" == "true" ]] || return 0
+        slots+=("$s")
     done
+    if (( ${#rgb[@]} == 3 )) && declare -F led_set_batch_color >/dev/null; then
+        led_set_batch_color "${rgb[0]}" "${rgb[1]}" "${rgb[2]}" "$brightness" "${slots[@]}"
+    else
+        for s in "${slots[@]}"; do
+            [[ "${DAEMON_RUN:-true}" == "true" ]] || return 0
+            led_set_color "$s" $color "$brightness"
+        done
+    fi
 }

@@ -81,6 +81,8 @@ static int ack_busy_attempts;
 static int ack_eio_attempts;
 static int drop_writes;
 static int lag_status_reads;
+static int read_eio_attempts;
+static int post_write_read_eio;
 static unsigned int total_writes, total_ack_reads, total_chip_reads, total_pauses, opened_mask;
 static struct ugreenctl_led_value mcu_state[10], prev_state[10];
 static enum fake_file_kind stream_kind;
@@ -333,6 +335,7 @@ int fake_ioctl(int fd, unsigned long request, ...)
         if (t->read_write == I2C_SMBUS_READ && t->command >= 0x81 && t->command <= 0x8a) {
             uint8_t id = (uint8_t)(t->command - 0x81);
             const struct ugreenctl_led_value *src = &mcu_state[id];
+            if (read_eio_attempts > 0) { --read_eio_attempts; errno = EIO; return -1; }
             if (lag_status_reads > 0) { --lag_status_reads; src = &prev_state[id]; }
             t->data->block[0] = 11;
             encode_frame(src, t->data->block + 1);
@@ -345,6 +348,7 @@ int fake_ioctl(int fd, unsigned long request, ...)
             const uint8_t *p = raw[0] == 0xa0 ? raw + 5 : raw + 6;
             CHECK(id < 10);
             ++total_writes;
+            if (post_write_read_eio > 0) { read_eio_attempts = post_write_read_eio; post_write_read_eio = 0; }
             if (drop_writes > 0) { --drop_writes; return 0; }
             prev_state[id] = mcu_state[id];
             if (cmd == 1) mcu_state[id].brightness = p[0];
@@ -392,6 +396,7 @@ static void reset_env(void)
     include_foreign_owner = false;
     lock_contend_attempts = chip_fail_attempts = chip_zero_attempts = 0;
     ack_busy_attempts = ack_eio_attempts = drop_writes = lag_status_reads = 0;
+    read_eio_attempts = post_write_read_eio = 0;
     total_writes = total_ack_reads = total_chip_reads = total_pauses = opened_mask = 0;
     for (unsigned int i = 0; i < 10; ++i) {
         mcu_state[i] = (struct ugreenctl_led_value){
@@ -450,12 +455,25 @@ int main(void)
     CHECK(total_writes == 1 && total_ack_reads == 5);
     CHECK(value.red == 0 && value.green == 199 && value.blue == 255);
 
-    /* 4. Status shadow lag settles via 10ms re-read without duplicating writes. */
+    /* 4. Status shadow lag and transient readback EIO settle without losing batch state. */
     total_writes = 0;
     lag_status_reads = 1;
+    read_eio_attempts = 2;
     patch.value.red = 255; patch.value.green = 64; patch.value.blue = 0;
     CHECK(ugreenctl_led_apply(&s, 2, &patch, &value, error, sizeof(error)) == 0);
     CHECK(total_writes == 1 && value.red == 255 && value.green == 64 && value.blue == 0);
+
+    total_writes = 0;
+    read_eio_attempts = 5;
+    patch.value.red = 16; patch.value.green = 96; patch.value.blue = 176;
+    CHECK(ugreenctl_led_apply(&s, 2, &patch, &value, error, sizeof(error)) == 0);
+    CHECK(total_writes == 1 && value.red == 16 && value.green == 96 && value.blue == 176);
+
+    total_writes = 0;
+    post_write_read_eio = 6;
+    patch.value.red = 32; patch.value.green = 128; patch.value.blue = 224;
+    CHECK(ugreenctl_led_apply(&s, 2, &patch, &value, error, sizeof(error)) == 0);
+    CHECK(total_writes == 2 && value.red == 32 && value.green == 128 && value.blue == 224);
 
     /* 5. Dropped writes with stale 0x80==1 ACK retry up to 4 times and succeed. */
     total_writes = 0;
@@ -480,9 +498,13 @@ int main(void)
     if (s.fd >= 0) fake_close(s.fd);
     production_unlock(&s);
 
-    /* 6. DX4600 / DX4700 / DXP4800S try I801 first and fall back to verified DesignWare. */
+    /* 6. All I801/DesignWare 0x3a/0xc5b2 models try I801 first and fall back to verified DesignWare. */
     static const char *const multibus_models[] = {
-        "DX4600", "DX4600+", "DX4600 Pro", "DX4700", "DX4700+", "DXP4800S"
+        "DX4600", "DX4600+", "DX4600 Pro", "UGREEN DX4600", "DX4700", "DX4700+",
+        "DXP2800S", "DXP4800", "DXP4800S", "DXP4800 Plus", "DXP4800 Pro", "DXP4900",
+        "DXP6800", "DXP6800S", "DXP6800 Plus", "DXP6800 Pro", "DXP6800 Ultra",
+        "DXP8800", "DXP8800S", "DXP8800 Plus", "DXP8800 Pro", "DXP8800 Ultra",
+        "iDX6011", "iDX6011 Pro", "iDX6021"
     };
     for (size_t i = 0; i < sizeof(multibus_models) / sizeof(multibus_models[0]); ++i) {
         reset_env();

@@ -67,4 +67,23 @@ fi
     exit 1
 }
 
+# Transient I2C unavailability uses bounded retry backoff instead of permanent lock-out.
+cat > "$MOCK_CLI" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CLI_LOG"
+printf '%s\n' 'error [backend_unavailable]: i2c-dev is unavailable' >&2
+exit 5
+EOF
+chmod +x "$MOCK_CLI"
+led_backend_reset
+if led_backend_select; then
+    echo 'FAIL: transient I2C failure was reported as available' >&2
+    exit 1
+fi
+retry_stamp=$(sed -n '1p' "$LED_API_CACHE_DIR/.backend-unavailable")
+[[ "$retry_stamp" =~ ^[0-9]+$ ]] || {
+    echo "FAIL: transient I2C failure was permanently disabled instead of scheduled for retry ($retry_stamp)" >&2
+    exit 1
+}
+
 echo 'N76 backend cooldown test passed'

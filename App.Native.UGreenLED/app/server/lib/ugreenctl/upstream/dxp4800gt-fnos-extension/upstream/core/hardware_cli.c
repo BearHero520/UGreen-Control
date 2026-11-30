@@ -320,6 +320,7 @@ int ugreenctl_hardware_parse(int argc, char **argv, bool compatibility,
     for (i=1;i<argc;++i) {
         if (strcmp(argv[i],"--json")==0) o->json=true;
         else if (strcmp(argv[i],"--tsv")==0) o->tsv=true;
+        else if (strcmp(argv[i],"--compat-fallback")==0) o->compat_fallback=true;
         else if (strcmp(argv[i],"--apply")==0) o->apply=true;
         else if (strcmp(argv[i],"--force")==0) o->force=true;
         else if (strcmp(argv[i],"--n76-direct")==0) {
@@ -360,6 +361,9 @@ int ugreenctl_hardware_parse(int argc, char **argv, bool compatibility,
     if (result==0 && o->map_file!=NULL &&
         o->command!=UGREENCTL_HW_DISK_LIST && o->command!=UGREENCTL_HW_DISK_LOCATE)
         result=syntax(error,size,"--map-file is only available for disk commands");
+    if (result==0 && o->compat_fallback &&
+        o->command!=UGREENCTL_HW_DISK_LIST && o->command!=UGREENCTL_HW_DISK_LOCATE)
+        result=syntax(error,size,"--compat-fallback is only available for disk commands");
     if (result==0 && o->tsv && (o->command!=UGREENCTL_HW_DISK_LIST || o->json || o->apply))
         result=syntax(error,size,"--tsv is only available for disk list/map without --json or --apply");
     if (result==0 && o->n76_direct &&
@@ -996,6 +1000,8 @@ static int disk_execute(const struct ugreenctl_hardware_options *o)
         (void)snprintf(product,sizeof(product),"%s",ugreenctl_identity_model(&identity));
     result=ugreenctl_disk_scan(product,o->map_file,&scan,error,sizeof(error));
     if (result) return backend_failure(o,result,error,0);
+    if (o->compat_fallback && o->map_file==NULL)
+        ugreenctl_disk_apply_compat_fallback("/sys",product,&scan);
     if (o->command==UGREENCTL_HW_DISK_LOCATE) {
         struct ugreenctl_hardware_options identify=*o;
         result=ugreenctl_disk_resolve(&scan,o->targets[0],&disk,error,sizeof(error));

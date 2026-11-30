@@ -51,6 +51,30 @@ json=$(request /power26/apply 'color=preserve&effect=breath' POST)
 assert_contains "$json" '"ok":false'
 [[ ! -s "$CLI_LOG" ]] || fail "unsupported effect reached hardware"
 
+# Compatibility CLI must reject white/orange color selection when vendor sysfs is active.
+json=$(request /power26/apply 'color=orange&effect=steady' POST)
+assert_contains "$json" '"ok":false'
+
+# When sysfs is absent and --n76-direct 0:0x26 responds, /power26/apply succeeds with white/orange.
+rm -rf "${TMP}/runtime"
+export UGREEN_RUNTIME_DIR="${TMP}/runtime"
+export UGREEN_N76_BUS_CANDIDATES=0
+cat > "$MOCK_CLI" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CLI_LOG"
+case "$*" in
+  *"power -status --n76-direct 0:0x26"*) echo 'power: mode=unknown'; exit 0 ;;
+  *"power -status"*) exit 3 ;;
+  *"--n76-direct 0:0x26 --force --apply"*) echo 'ok'; exit 0 ;;
+esac
+exit 3
+EOF
+chmod +x "$MOCK_CLI"
+: > "$CLI_LOG"
+json=$(request /power26/apply 'color=orange&effect=steady&threshold=32' POST)
+assert_contains "$json" '"ok":true'
+grep -Fq -- 'power -color 255 128 0 -on --n76-direct 0:0x26 --force --apply' "$CLI_LOG" || fail "missing n76-direct orange steady write"
+
 if grep -Eq 'i2c(get|set)|LED_I2C_DEV_ROOT|/sys/class/leds' "$ROOT/App.Native.UGreenLED/app/server/lib/led_api.sh"; then
   fail "application LED API contains direct hardware access"
 fi

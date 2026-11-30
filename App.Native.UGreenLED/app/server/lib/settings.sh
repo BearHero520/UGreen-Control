@@ -2,6 +2,13 @@
 # 应用配置读写（INI 风格，便于 shell 解析）
 
 SETTINGS_FILE="${SETTINGS_FILE:-}"
+declare -gA _SETTINGS_CACHE=()
+_SETTINGS_CACHE_META=""
+
+settings_invalidate_cache() {
+    _SETTINGS_CACHE=()
+    _SETTINGS_CACHE_META=""
+}
 
 _settings_log_debug() {
     if declare -F ugreen_log_debug >/dev/null; then ugreen_log_debug "$@"; fi
@@ -58,6 +65,30 @@ disk_blink=false
 network_blink=false
 disk_threshold_kbps=128
 network_threshold_kbps=32
+[disk_colors]
+active=0 255 0
+idle=255 255 0
+standby=0 100 255
+deep_sleep=40 0 80
+offline=off
+[disk_brightness]
+active=128
+idle=64
+standby=40
+deep_sleep=24
+offline=0
+[netdev_colors]
+disconnected=255 0 0
+connected=0 80 255
+vpn=160 0 255
+[netdev_brightness]
+disconnected=64
+connected=48
+vpn=64
+[power]
+smart_color=100 100 100
+all_on_color=180 180 180
+brightness=40
 [power26]
 color=white
 effect=steady
@@ -81,10 +112,87 @@ settings_init() {
     fi
 }
 
+# Keep settings written by older releases usable after an upgrade or a
+# reinstall.  Unknown backend/protocol values came from the removed kernel
+# driver path and otherwise leave the service probing a backend that can no
+# longer exist.  The migration is intentionally narrow and preserves user
+# colors, mappings, fan choices, and other application data.
+settings_migrate_compat() {
+    local f="$1" backend protocol n76 mode map_mode
+    settings_init "$f" || return 1
+
+    backend=$(settings_get "$f" hardware backend cli)
+    case "$backend" in
+        auto|cli) ;;
+        *) settings_set "$f" hardware backend cli || return 1
+           _settings_log_info "settings.migrated" "已将旧版灯控后端配置迁移到内置 CLI" "settings_file=$f"
+           ;;
+    esac
+
+    protocol=$(settings_get "$f" hardware write_protocol auto)
+    case "$protocol" in
+        auto|legacy|smbus-block|upstream-managed) ;;
+        *) settings_set "$f" hardware write_protocol auto || return 1
+           _settings_log_info "settings.migrated" "已重置无效的灯控协议配置" "settings_file=$f"
+           ;;
+    esac
+
+    n76=$(settings_get "$f" hardware n76_direct auto)
+    case "$n76" in
+        auto|off) ;;
+        *) settings_set "$f" hardware n76_direct auto || return 1
+           _settings_log_info "settings.migrated" "已重置无效的 N76 直控配置" "settings_file=$f"
+           ;;
+    esac
+
+    mode=$(settings_get "$f" mode global smart)
+    case "$mode" in
+        off|on|smart) ;;
+        *) settings_set "$f" mode global smart || return 1
+           ;;
+    esac
+
+    map_mode=$(settings_get "$f" behavior disk_map_mode auto)
+    case "$map_mode" in
+        auto|position|disk) ;;
+        manual)
+            settings_set "$f" behavior disk_map_mode position || return 1
+            _settings_log_info "settings.migrated" "已将旧版手动硬盘映射模式迁移为位置绑定" "settings_file=$f"
+            ;;
+        *) settings_set "$f" behavior disk_map_mode auto || return 1
+           _settings_log_info "settings.migrated" "已重置无效的硬盘映射模式" "settings_file=$f"
+           ;;
+    esac
+}
+
 settings_get() {
     local f="$1" section="$2" key="$3" default="${4:-}"
-    local cur="" val=""
+    local cur="" val="" meta="" line k v
     [[ -f "$f" ]] || { echo "$default"; return; }
+    meta=$(stat -c '%i:%s:%y' "$f" 2>/dev/null || true)
+    if [[ -n "$meta" ]]; then
+        meta="${f}|${meta}"
+        if [[ "$_SETTINGS_CACHE_META" != "$meta" ]]; then
+            _SETTINGS_CACHE=()
+            while IFS= read -r line; do
+                line="${line#"${line%%[![:space:]]*}"}"
+                [[ -z "$line" || "$line" =~ ^# ]] && continue
+                if [[ "$line" =~ ^\[([^]]+)\] ]]; then
+                    cur="${BASH_REMATCH[1]}"
+                    continue
+                fi
+                if [[ -n "$cur" && "$line" == *=* ]]; then
+                    k="${line%%=*}"
+                    v="${line#*=}"
+                    _SETTINGS_CACHE["${cur}.${k}"]="$v"
+                fi
+            done < "$f"
+            _SETTINGS_CACHE_META="$meta"
+        fi
+        val="${_SETTINGS_CACHE[${section}.${key}]:-}"
+        echo "${val:-$default}"
+        return
+    fi
     while IFS= read -r line; do
         line="${line#"${line%%[![:space:]]*}"}"
         [[ -z "$line" || "$line" =~ ^# ]] && continue
@@ -139,6 +247,7 @@ settings_set() {
             "settings_file=$f" "section=$section" "key=$key"
         return 1
     fi
+    settings_invalidate_cache
     if [[ "${SETTINGS_LOG_SILENT:-false}" != "true" ]]; then
         _settings_log_debug "settings.value_changed" "应用配置项已更新" \
             "settings_file=$f" "section=$section" "key=$key" \
@@ -186,6 +295,7 @@ settings_apply_updates() {
             "settings_file=$f" "count=$count"
         return 1
     fi
+    settings_invalidate_cache
     _settings_log_info "settings.batch_updated" "应用配置已批量更新" \
         "settings_file=$f" "count=$count" "keys=$changed_keys"
 }

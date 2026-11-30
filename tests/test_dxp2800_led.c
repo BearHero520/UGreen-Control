@@ -18,7 +18,15 @@ int main(void)
     CHECK(profile && !strcmp(profile->protocol, "legacy-i2c-block") && profile->disk_count == 2);
     CHECK(!ugreenctl_led_profile_find("DXP2800", "EM_DXP2800_V1.0.26-extra"));
     CHECK(!ugreenctl_led_profile_find("DXP2800 Engineering", "EM_DXP2800_V1.0.26"));
-    strcpy(id.product_name, "DXP2800"); strcpy(id.product_version, "EM_DXP2800_V1.0.26");
+    strcpy(id.product_name, "DXP2800"); strcpy(id.product_version, "EM_DXP2800_V1.0.28");
+    initialize(&f);
+    CHECK(!ugreenctl_led_test_open(&id, &access, &io, &f, &session, error, sizeof(error)));
+    ugreenctl_led_close(session);
+    strcpy(id.product_version, "DXP2800 V1.3 260501");
+    initialize(&f);
+    CHECK(!ugreenctl_led_test_open(&id, &access, &io, &f, &session, error, sizeof(error)));
+    ugreenctl_led_close(session);
+    strcpy(id.product_version, "EM_DXP2800_V1.0.26");
     initialize(&f);
     CHECK(!ugreenctl_led_test_open(&id, &access, &io, &f, &session, error, sizeof(error)));
     for (unsigned int led = 0; led < 4; ++led) {

@@ -150,7 +150,7 @@ static int choose_plugin(const struct ugreenctl_plugin_set *set,
     int dmi_result = ugreenctl_read_dmi_product(product_name, sizeof(product_name));
     const struct ugreenctl_plugin *plugin;
 
-    if (!dmi_result && !strcmp(product_name, "Default string")) {
+    if (!dmi_result) {
         struct ugreenctl_machine_identity identity;
         if (!ugreenctl_identity_read(&identity, NULL, 0))
             snprintf(product_name, sizeof(product_name), "%s", ugreenctl_identity_model(&identity));

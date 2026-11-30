@@ -1,5 +1,70 @@
+diff --git a/core/identity.c b/core/identity.c
+index 95b3ebc..c42c492 100644
+--- a/core/identity.c
++++ b/core/identity.c
+@@ -127,9 +127,60 @@ bool ugreenctl_identity_has_compatible(const struct ugreenctl_machine_identity *
+     return false;
+ }
+ 
++static void compact_upper_alnum(const char *src, char *dst, size_t size)
++{
++    size_t out = 0;
++    for (; *src && out + 1 < size; ++src) {
++        unsigned char c = (unsigned char)*src;
++        if (isalnum(c) || c == '+')
++            dst[out++] = (char)toupper(c);
++    }
++    dst[out] = '\0';
++}
++
++static const char *canonical_ugreen_dmi_model(const char *name)
++{
++    static const char *const models[] = {
++        "DH2600", "DH2300", "DH4300 Plus",
++        "DX4600", "DX4600+", "DX4600 Pro", "DX4700", "DX4700+",
++        "DXP2800", "DXP2800S", "DXP2800 GT", "DXP4800", "DXP4800S",
++        "DXP4800 Plus", "DXP4800 Pro", "DXP4800 GT", "DXP4900", "DXP480T Plus",
++        "DXP6800", "DXP6800S", "DXP6800 Plus", "DXP6800 Pro", "DXP6800 Ultra",
++        "DXP8800", "DXP8800S", "DXP8800 Plus", "DXP8800 Pro", "DXP8800 Ultra",
++        "iDX6011", "iDX6011 Pro", "iDX6012", "iDX6021"
++    };
++    char candidate[128], entry[64];
++    const char *trimmed = name;
++    size_t i;
++    if (!name || !*name || !strcmp(name, "Default string")) return NULL;
++    while (*trimmed == ' ' || *trimmed == '\t' || *trimmed == '-') ++trimmed;
++    if (strlen(trimmed) > 6 &&
++        toupper((unsigned char)trimmed[0]) == 'U' &&
++        toupper((unsigned char)trimmed[1]) == 'G' &&
++        toupper((unsigned char)trimmed[2]) == 'R' &&
++        toupper((unsigned char)trimmed[3]) == 'E' &&
++        toupper((unsigned char)trimmed[4]) == 'E' &&
++        toupper((unsigned char)trimmed[5]) == 'N' &&
++        (trimmed[6] == ' ' || trimmed[6] == '-' || trimmed[6] == '_')) {
++        trimmed += 7;
++        while (*trimmed == ' ' || *trimmed == '-' || *trimmed == '_') ++trimmed;
++    }
++    compact_upper_alnum(trimmed, candidate, sizeof(candidate));
++    if (!strcmp(candidate, "DXP480T")) return "DXP480T Plus";
++    for (i = 0; i < sizeof(models) / sizeof(models[0]); ++i) {
++        compact_upper_alnum(models[i], entry, sizeof(entry));
++        if (!strcmp(candidate, entry)) return models[i];
++    }
++    return NULL;
++}
++
+ const char *ugreenctl_identity_model(const struct ugreenctl_machine_identity *identity)
+ {
+     if (!identity) return "";
++    if (!strcmp(identity->source, "dmi")) {
++        const char *canonical = canonical_ugreen_dmi_model(identity->product_name);
++        if (canonical) return canonical;
++    }
+     if (!strcmp(identity->source, "devicetree")) {
+         if (!strcmp(identity->product_name, "UGREEN RK3576 DH2300 Board") &&
+             ugreenctl_identity_has_compatible(identity, "rockchip,rk3576")) return "DH2300";
 diff --git a/led/led.c b/led/led.c
-index 206e71a..9ae5f48 100644
+index 206e71a..d6df284 100644
 --- a/led/led.c
 +++ b/led/led.c
 @@ -87,14 +87,21 @@ static int read_text(const char *path, char *buffer, size_t capacity)
@@ -26,7 +91,182 @@ index 206e71a..9ae5f48 100644
      (void)fclose(stream);
      length = strlen(buffer);
      while (length > 0 && isspace((unsigned char)buffer[length - 1])) buffer[--length] = '\0';
-@@ -217,12 +224,28 @@ static bool command_is_owner(const char *comm, const char *executable,
+@@ -103,11 +110,173 @@ static int read_text(const char *path, char *buffer, size_t capacity)
+ 
+ /* A placeholder product name is accepted only for the recorded UGREEN board.
+  * This LED-only resolver never changes the BIOS/fan machine identity. */
++static void led_compact_upper(const char *src, char *dst, size_t size)
++{
++    size_t out = 0;
++    for (; *src && out + 1 < size; ++src) {
++        unsigned char c = (unsigned char)*src;
++        if (isalnum(c) || c == '+')
++            dst[out++] = (char)toupper(c);
++    }
++    dst[out] = '\0';
++}
++
++static bool led_valid_dxp2800_em(const char *v)
++{
++    unsigned int dots = 0;
++    if (!v || strncmp(v, "EM_DXP2800_V", 12) != 0) return false;
++    v += 12;
++    if (!isdigit((unsigned char)*v)) return false;
++    for (; *v; ++v) {
++        if (*v == '.') {
++            if (!dots && *(v - 1) == 'V') return false;
++            if (!isdigit((unsigned char)*(v + 1))) return false;
++            ++dots;
++        } else if (!isdigit((unsigned char)*v)) return false;
++    }
++    return dots >= 1 && dots <= 3;
++}
++
++static bool led_valid_version_date(const char *v, const char *prefix)
++{
++    size_t n = strlen(prefix), i;
++    if (!v || strncmp(v, prefix, n) != 0) return false;
++    v += n;
++    if (!isdigit((unsigned char)*v)) return false;
++    while (isdigit((unsigned char)*v)) ++v;
++    if (*v == '\0') return true;
++    if (*v != ' ') return false;
++    ++v;
++    for (i = 0; i < 6; ++i)
++        if (!isdigit((unsigned char)v[i])) return false;
++    return v[6] == '\0';
++}
++
++static bool led_is_commercial_tier(const char *suffix)
++{
++    static const char *const tiers[] = {"PLUS", "+", "PRO", "ULTRA", "MAX", "SE", "LITE", "S", "V2"};
++    char compact[32];
++    size_t i;
++    while (*suffix == ' ' || *suffix == '-') ++suffix;
++    if (!*suffix) return false;
++    for (i = 0; suffix[i]; ++i)
++        if (suffix[i] == ' ' || suffix[i] == '-' || suffix[i] == '_')
++            return false;
++    led_compact_upper(suffix, compact, sizeof(compact));
++    for (i = 0; i < sizeof(tiers) / sizeof(tiers[0]); ++i)
++        if (!strcmp(compact, tiers[i])) return true;
++    return false;
++}
++
++static const char *led_canonical_model_name(const char *name)
++{
++    static const char *const models[] = {
++        "DH2600", "DH2300", "DH4300 Plus",
++        "DX4600", "DX4600+", "DX4600 Pro", "DX4700", "DX4700+",
++        "DXP2800", "DXP2800S", "DXP2800 GT", "DXP4800", "DXP4800S",
++        "DXP4800 Plus", "DXP4800 Pro", "DXP4800 GT", "DXP4900", "DXP480T Plus",
++        "DXP6800", "DXP6800S", "DXP6800 Plus", "DXP6800 Pro", "DXP6800 Ultra",
++        "DXP8800", "DXP8800S", "DXP8800 Plus", "DXP8800 Pro", "DXP8800 Ultra",
++        "iDX6011", "iDX6011 Pro", "iDX6012", "iDX6021"
++    };
++    char candidate[128], entry[64];
++    const char *trimmed = name;
++    size_t i;
++    if (!name || !*name || !strcmp(name, "Default string")) return NULL;
++    while (*trimmed == ' ' || *trimmed == '\t' || *trimmed == '-') ++trimmed;
++    if (strlen(trimmed) > 6 &&
++        toupper((unsigned char)trimmed[0]) == 'U' &&
++        toupper((unsigned char)trimmed[1]) == 'G' &&
++        toupper((unsigned char)trimmed[2]) == 'R' &&
++        toupper((unsigned char)trimmed[3]) == 'E' &&
++        toupper((unsigned char)trimmed[4]) == 'E' &&
++        toupper((unsigned char)trimmed[5]) == 'N' &&
++        (trimmed[6] == ' ' || trimmed[6] == '-' || trimmed[6] == '_')) {
++        trimmed += 7;
++        while (*trimmed == ' ' || *trimmed == '-' || *trimmed == '_') ++trimmed;
++    }
++    led_compact_upper(trimmed, candidate, sizeof(candidate));
++    if (!strcmp(candidate, "DXP480T")) return "DXP480T Plus";
++    for (i = 0; i < sizeof(models) / sizeof(models[0]); ++i) {
++        led_compact_upper(models[i], entry, sizeof(entry));
++        if (!strcmp(candidate, entry)) return models[i];
++    }
++    return NULL;
++}
++
++static const struct ugreenctl_led_profile *led_series_fallback_profile(
++    const struct ugreenctl_led_identity *identity, const char *raw_name)
++{
++    static const struct { const char *base; const char *target_model; } bases[] = {
++        {"iDX6011 Pro", "iDX6021"},
++        {"iDX6021", "iDX6021"},
++        {"iDX6012", "iDX6012"},
++        {"iDX6011", "iDX6011"},
++        {"DXP8800", "DXP8800"},
++        {"DXP6800", "DXP6800 Plus"},
++        {"DXP4900", "DXP4900"},
++        {"DXP4800", "DXP4800"},
++        {"DXP2800S", "DXP2800S"},
++        {"DX4700", "DX4700"},
++        {"DX4600", "DX4600"}
++    };
++    const char *trimmed = raw_name ? raw_name : "";
++    bool ugreen_vendor = false;
++    size_t i;
++    while (*trimmed == ' ' || *trimmed == '\t') ++trimmed;
++    if (strlen(trimmed) > 7 &&
++        toupper((unsigned char)trimmed[0]) == 'U' &&
++        toupper((unsigned char)trimmed[1]) == 'G' &&
++        toupper((unsigned char)trimmed[2]) == 'R' &&
++        toupper((unsigned char)trimmed[3]) == 'E' &&
++        toupper((unsigned char)trimmed[4]) == 'E' &&
++        toupper((unsigned char)trimmed[5]) == 'N' &&
++        (trimmed[6] == ' ' || trimmed[6] == '-')) {
++        ugreen_vendor = true;
++        trimmed += 7;
++        while (*trimmed == ' ' || *trimmed == '-') ++trimmed;
++    }
++    if (!ugreen_vendor) {
++        char mfg[32];
++        led_compact_upper(identity->manufacturer, mfg, sizeof(mfg));
++        ugreen_vendor = !strcmp(mfg, "UGREEN");
++    }
++    if (!ugreen_vendor) return NULL;
++    for (i = 0; i < sizeof(bases) / sizeof(bases[0]); ++i) {
++        size_t len = strlen(bases[i].base), j;
++        bool match = true;
++        for (j = 0; j < len; ++j)
++            if (toupper((unsigned char)trimmed[j]) != toupper((unsigned char)bases[i].base[j])) {
++                match = false;
++                break;
++            }
++        if (!match) continue;
++        if (trimmed[len] != ' ' && trimmed[len] != '-' && trimmed[len] != '+') continue;
++        if (led_is_commercial_tier(trimmed + len))
++            return ugreenctl_led_profile_find(bases[i].target_model, "");
++    }
++    return NULL;
++}
++
+ static const struct ugreenctl_led_profile *led_profile_for_identity(
+     const struct ugreenctl_led_identity *identity, const char *model)
+ {
++    const char *canonical = led_canonical_model_name(model);
++    const char *lookup = canonical ? canonical : model;
+     const struct ugreenctl_led_profile *profile =
+-        ugreenctl_led_profile_find(model, identity->product_version);
++        ugreenctl_led_profile_find(lookup, identity->product_version);
++    if (!profile && lookup && !strcmp(lookup, "DXP2800")) {
++        if (led_valid_dxp2800_em(identity->product_version))
++            profile = ugreenctl_led_profile_find("DXP2800", "EM_DXP2800_V1.0.26");
++        else if (led_valid_version_date(identity->product_version, "DXP2800 V1."))
++            profile = ugreenctl_led_profile_find("DXP2800", "DXP2800 V1.2 251215");
++    }
++    if (!profile && model && !strcmp(model, "Default string") &&
++        led_valid_version_date(identity->product_version, "iDX6011_iDX6012 V3.")) {
++        profile = ugreenctl_led_profile_find("Default string", "iDX6011_iDX6012 V3.0 241112");
++    }
++    if (!profile)
++        profile = led_series_fallback_profile(identity, model);
+     if (profile && (!strcmp(profile->id, "idx6012-block") ||
+                     !strcmp(profile->id, "idx6012-v3-block")) &&
+         strcmp(identity->manufacturer, "UGREEN")) return NULL;
+@@ -217,12 +386,28 @@ static bool command_is_owner(const char *comm, const char *executable,
      return false;
  }
  
@@ -55,7 +295,7 @@ index 206e71a..9ae5f48 100644
      while ((entry = readdir(directory)) != NULL) {
          char path[256], name[256], executable[4096] = "", *end;
          const char *arguments[128];
-@@ -234,31 +257,51 @@ static int process_owners_except(pid_t authenticated_pid)
+@@ -234,31 +419,51 @@ static int process_owners_except(pid_t authenticated_pid)
          if (!isdigit((unsigned char)entry->d_name[0])) continue;
          errno = 0;
          pid = strtol(entry->d_name, &end, 10);
@@ -114,7 +354,7 @@ index 206e71a..9ae5f48 100644
          if (command_is_owner(name, executable, arguments, argument_count)) result = -EBUSY;
          if (result < 0) break;
      }
-@@ -305,20 +348,41 @@ static int production_owners(void *opaque)
+@@ -305,20 +510,41 @@ static int production_owners(void *opaque)
      return result;
  }
  
@@ -161,7 +401,7 @@ index 206e71a..9ae5f48 100644
  }
  
  static void production_unlock(void *opaque)
-@@ -370,7 +434,8 @@ static int production_chip_id(void *opaque, uint16_t *chip_id)
+@@ -370,7 +596,8 @@ static int production_chip_id(void *opaque, uint16_t *chip_id)
  {
      struct ugreenctl_led_session *session = opaque;
      union i2c_smbus_data data;
@@ -171,7 +411,7 @@ index 206e71a..9ae5f48 100644
      if (session->access.n76_direct) {
          uint8_t high, low;
          result = session->io.read_byte(session->opaque, 0x5a, &high);
-@@ -379,10 +444,21 @@ static int production_chip_id(void *opaque, uint16_t *chip_id)
+@@ -379,10 +606,21 @@ static int production_chip_id(void *opaque, uint16_t *chip_id)
          if (!result) *chip_id = (uint16_t)((unsigned int)high << 8 | low);
          return result;
      }
@@ -182,7 +422,7 @@ index 206e71a..9ae5f48 100644
 +    max_attempts = session->io.pause_ms != NULL ? 5U : 1U;
 +    for (attempt = 0; attempt < max_attempts; ++attempt) {
 +        if (session->io.pause_ms != NULL)
-+            session->io.pause_ms(session->opaque, attempt == 0 ? 2U : 8U);
++            session->io.pause_ms(session->opaque, attempt == 0 ? 2U : 15U);
 +        memset(&data, 0, sizeof(data));
 +        result = smbus(session, I2C_SMBUS_READ, session->identity.profile->chip_register,
 +                        I2C_SMBUS_WORD_DATA, &data);
@@ -197,7 +437,7 @@ index 206e71a..9ae5f48 100644
      return result;
  }
  
-@@ -420,11 +496,20 @@ static int production_ack(void *opaque)
+@@ -420,11 +658,20 @@ static int production_ack(void *opaque)
  {
      struct ugreenctl_led_session *session = opaque;
      union i2c_smbus_data data;
@@ -223,36 +463,36 @@ index 206e71a..9ae5f48 100644
  }
  
  static void production_pause(void *opaque, unsigned int milliseconds)
-@@ -521,6 +606,19 @@ static int gt_probe_candidate(void *opaque, unsigned int bus)
+@@ -521,6 +768,16 @@ static int gt_probe_candidate(void *opaque, unsigned int bus)
      return result;
  }
  
 +static bool is_i801_dw_multibus(const struct ugreenctl_led_identity *identity)
 +{
-+    const char *id;
-+    if (identity == NULL || identity->profile == NULL) return false;
-+    id = identity->profile->id;
-+    return !strcmp(id, "dx4600-legacy") ||
-+           !strcmp(id, "dx4600plus-legacy") ||
-+           !strcmp(id, "dx4600pro-legacy") ||
-+           !strcmp(id, "dx4700-legacy") ||
-+           !strcmp(id, "dx4700plus-legacy") ||
-+           !strcmp(id, "dxp4800s-legacy");
++    const struct ugreenctl_led_profile *p;
++    if (identity == NULL || (p = identity->profile) == NULL || p->bus_prefix == NULL)
++        return false;
++    return !strcmp(p->bus_prefix, "SMBus I801 adapter") &&
++           p->i2c_address == 0x3a &&
++           p->expected_chip_id == 0xc5b2;
 +}
 +
  /* Only enumerate the adapter family documented by each current profile.
   * Do not probe arbitrary devices, issue SMBus quick commands or guess bus 1. */
  static int find_bus(struct ugreenctl_led_session *session, char *error, size_t error_size)
-@@ -532,6 +630,8 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
+@@ -530,8 +787,10 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
+     unsigned int found = 0;
+     unsigned int candidates[2][32], selected = 0;
      size_t candidate_count[2] = {0};
-     bool gt = !strcmp(session->identity.product_name, "DXP4800 GT") &&
+-    bool gt = !strcmp(session->identity.product_name, "DXP4800 GT") &&
++    bool gt = session->identity.profile != NULL &&
                !strcmp(session->identity.profile->id, "dxp4800gt-block");
 +    bool i801_dw = !gt && is_i801_dw_multibus(&session->identity);
 +    bool multibus = gt || i801_dw;
      int result = 0;
      if (directory == NULL)
          return fail(error, error_size, -errno,
-@@ -547,9 +647,9 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
+@@ -547,9 +806,9 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
              result = read_text(path, name, sizeof(name));
          }
          if (result < 0) break;
@@ -265,7 +505,7 @@ index 206e71a..9ae5f48 100644
              if (candidate_count[0] + candidate_count[1] == 32) { result = -EOVERFLOW; break; }
              candidates[family][candidate_count[family]++] = number;
              continue;
-@@ -563,34 +663,37 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
+@@ -563,34 +822,37 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
      }
      (void)closedir(directory);
      if (result < 0) return fail(error, error_size, result, "cannot inspect I2C adapters: %s", strerror(-result));
@@ -313,7 +553,7 @@ index 206e71a..9ae5f48 100644
      if (session->fd < 0) return fail(error, error_size, -errno, "cannot open %s: %s", session->bus, strerror(errno));
      {
          unsigned long functions = 0;
-@@ -612,7 +715,16 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
+@@ -612,7 +874,16 @@ static int find_bus(struct ugreenctl_led_session *session, char *error, size_t e
  
  static int acquire(struct ugreenctl_led_session *session, char *error, size_t error_size)
  {
@@ -331,7 +571,29 @@ index 206e71a..9ae5f48 100644
      if (result < 0) return fail(error, error_size, result, "LED controller has another driver/process owner or ownership is unreadable");
      result = session->io.lock(session->opaque);
      if (result < 0) return fail(error, error_size, result, "cannot acquire fixed LED controller lock: %s", strerror(-result));
-@@ -846,6 +958,23 @@ static int authorize_write(struct ugreenctl_led_session *session, char *error, s
+@@ -766,7 +1037,7 @@ int ugreenctl_led_read(struct ugreenctl_led_session *session, uint8_t id,
+ {
+     uint8_t frame[UGREENCTL_LED_FRAME_SIZE];
+     int result = -EBADMSG;
+-    unsigned int attempt;
++    unsigned int attempt, max_attempts;
+     if (session == NULL || (!session->locked && !session->service && !session->cs201x) || value == NULL ||
+         find_target(session,id) == NULL)
+         return fail(error, error_size, -EINVAL, "LED target is absent from the exact model profile");
+@@ -796,8 +1067,10 @@ int ugreenctl_led_read(struct ugreenctl_led_session *session, uint8_t id,
+         return 0;
+     }
+     memset(value, 0, sizeof(*value));
+-    for (attempt = 0; attempt < 3; ++attempt) {
+-        session->io.pause_ms(session->opaque, attempt == 0 ? 8 : 3);
++    max_attempts = session->io.read_status == production_read ? 6U : 3U;
++    for (attempt = 0; attempt < max_attempts; ++attempt) {
++        session->io.pause_ms(session->opaque,
++            session->io.read_status == production_read ? (attempt == 0 ? 6U : 15U) : (attempt == 0 ? 8U : 3U));
+         result = session->io.read_status(session->opaque, id, frame);
+         if (result == 0) result = ugreenctl_led_decode(frame, sizeof(frame), value);
+         if (result == 0) return 0;
+@@ -846,6 +1119,23 @@ static int authorize_write(struct ugreenctl_led_session *session, char *error, s
      return 0;
  }
  
@@ -355,7 +617,7 @@ index 206e71a..9ae5f48 100644
  static int change(struct ugreenctl_led_session *session, uint8_t id,
                    uint8_t command, const uint8_t parameters[4],
                    const struct ugreenctl_led_patch *expected,
-@@ -853,7 +982,7 @@ static int change(struct ugreenctl_led_session *session, uint8_t id,
+@@ -853,7 +1143,7 @@ static int change(struct ugreenctl_led_session *session, uint8_t id,
                    char *error, size_t error_size)
  {
      uint8_t frame[UGREENCTL_LED_COMMAND_SIZE];
@@ -364,7 +626,7 @@ index 206e71a..9ae5f48 100644
      int result = authorize_write(session, error, error_size);
      if (result < 0) return result;
      if (strncmp(session->identity.profile->protocol,"smbus-block-",12)==0)
-@@ -861,22 +990,41 @@ static int change(struct ugreenctl_led_session *session, uint8_t id,
+@@ -861,22 +1151,52 @@ static int change(struct ugreenctl_led_session *session, uint8_t id,
              strcmp(session->identity.profile->protocol,"smbus-block-le")==0,frame);
      else result = ugreenctl_led_encode(id, command, parameters, frame);
      if (result < 0) return result;
@@ -387,7 +649,7 @@ index 206e71a..9ae5f48 100644
 +    max_attempts = session->io.write_command == production_write ? 4U : 1U;
 +    for (attempt = 0; attempt < max_attempts; ++attempt) {
 +        if (attempt > 0) {
-+            session->io.pause_ms(session->opaque, 25);
++            session->io.pause_ms(session->opaque, 30);
 +            result = authorize_write(session, error, error_size);
 +            if (result < 0) return result;
 +        } else {
@@ -409,12 +671,23 @@ index 206e71a..9ae5f48 100644
 +            return fail(error, error_size, result, "LED MCU did not acknowledge command; state may have changed");
 +        }
 +        result = ugreenctl_led_read(session, id, readback, error, error_size);
-+        if (result < 0) return result;
++        if (result < 0) {
++            if (attempt + 1 < max_attempts &&
++                (result == -EIO || result == -ENXIO || result == -EREMOTEIO ||
++                 result == -EAGAIN || result == -EBADMSG))
++                continue;
++            return result;
++        }
 +        if (expected_fields_match(expected, readback)) return 0;
 +        if (attempt + 1 < max_attempts) {
-+            session->io.pause_ms(session->opaque, 10);
++            session->io.pause_ms(session->opaque, 15);
 +            result = ugreenctl_led_read(session, id, readback, error, error_size);
-+            if (result < 0) return result;
++            if (result < 0) {
++                if (result == -EIO || result == -ENXIO || result == -EREMOTEIO ||
++                    result == -EAGAIN || result == -EBADMSG)
++                    continue;
++                return result;
++            }
 +            if (expected_fields_match(expected, readback)) return 0;
 +        }
 +    }
@@ -422,6 +695,21 @@ index 206e71a..9ae5f48 100644
  }
  
  /* Wire facts from official leds-mcu.ko probe 0x16e9..0x17d6.
+@@ -909,7 +1229,13 @@ int ugreenctl_led_initialize_idx6012(struct ugreenctl_led_session *session,
+         if (result<0) return result;
+         result=ugreenctl_led_encode_smbus(commands[step][0],commands[step]+1,false,frame);
+         if (result<0) return result;
+-        result=session->io.write_command(session->opaque,0,frame);
++        for (unsigned int attempt=0; ; ++attempt) {
++            result=session->io.write_command(session->opaque,0,frame);
++            if (result>=0 || session->io.write_command!=production_write || attempt>=2 ||
++                (result!=-EIO && result!=-ENXIO && result!=-EREMOTEIO && result!=-EAGAIN))
++                break;
++            session->io.pause_ms(session->opaque,25);
++        }
+         if (result<0) return fail(error,error_size,result,"initialization write failed at step %u; LED state may have changed",step+1);
+         session->io.pause_ms(session->opaque,2);
+         result=session->io.read_ack(session->opaque);
 diff --git a/led/led_gt_bus.h b/led/led_gt_bus.h
 index 1292b05..f6108b6 100644
 --- a/led/led_gt_bus.h
@@ -448,3 +736,58 @@ index 1292b05..f6108b6 100644
  /* Both probe and selection return 1 for verified, 0 for no matching ID,
   * negative for a hard failure. Keep no-match distinct from -ENODEV caused by
   * an invalid character device; only the former permits another family. */
+diff --git a/models/led_profiles.c b/models/led_profiles.c
+index 869fec6..c69d376 100644
+--- a/models/led_profiles.c
++++ b/models/led_profiles.c
+@@ -62,6 +62,7 @@ static const struct ugreenctl_led_profile profiles[] = {
+     MCU_PROFILE("dxp2800-em-legacy","DXP2800","EM_DXP2800_V1.0.24","legacy-i2c-block",2,rgb2,"SMBus I801 adapter","https://github.com/miskcoo/ugreen_leds_controller/issues/128"),
+     MCU_PROFILE("dxp2800-em26-legacy","DXP2800","EM_DXP2800_V1.0.26","legacy-i2c-block",2,rgb2,"SMBus I801 adapter","docs/DXP2800_EM26_SUPPORT.md"),
+     MCU_PROFILE("dxp2800-v12-block","DXP2800","DXP2800 V1.2 251215","smbus-block-le",2,rgb2,"SMBus I801 adapter","https://github.com/miskcoo/ugreen_leds_controller/issues/128"),
++    LEGACY("dxp2800s-legacy","DXP2800S",2,rgb2),
+     { .id="dxp2800gt-cs201x",.product_name="DXP2800 GT",.protocol="cs201x-sio",.disk_count=2,.experimental=true,
+       .evidence="docs/DXP2800_GT_LED_REVERSE.zh-CN.md",.leds=cs201x2,.led_count=ARRAY_COUNT(cs201x2),.expected_chip_id=0x2011 },
+     LEGACY("dxp4800-legacy","DXP4800",4,rgb4),
+@@ -69,18 +70,23 @@ static const struct ugreenctl_led_profile profiles[] = {
+     LEGACY("dxp4800plus-legacy","DXP4800 Plus",4,rgb4),
+     LEGACY("dxp4800pro-legacy","DXP4800 Pro",4,rgb4),
+     MCU_PROFILE("dxp4800gt-block","DXP4800 GT",NULL,"smbus-block-be",4,rgb4,"SMBus PIIX4 adapter","docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md"),
++    MCU_PROFILE("dxp4900-block","DXP4900",NULL,"smbus-block-be",4,rgb4,"SMBus I801 adapter","docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md"),
+     MCU_PROFILE("dxp6800-block","DXP6800",NULL,"smbus-block-be",6,rgb6,"SMBus I801 adapter","docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md"),
++    MCU_PROFILE("dxp6800s-block","DXP6800S",NULL,"smbus-block-be",6,rgb6,"SMBus I801 adapter","docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md"),
+     LEGACY("dxp6800plus-legacy","DXP6800 Plus",6,rgb6),
+     LEGACY("dxp6800pro-legacy","DXP6800 Pro",6,rgb6),
+     LEGACY("dxp6800ultra-legacy","DXP6800 Ultra",6,rgb6),
+     LEGACY("dxp8800-legacy","DXP8800",8,rgb8),
++    LEGACY("dxp8800s-legacy","DXP8800S",8,rgb8),
+     LEGACY("dxp8800plus-legacy","DXP8800 Plus",8,rgb8),
+     LEGACY("dxp8800pro-legacy","DXP8800 Pro",8,rgb8),
+     LEGACY("dxp8800ultra-legacy","DXP8800 Ultra",8,rgb8),
+     /* User-confirmed iDX6012 V3 board; experimental protocol evidence in LLLED_FPK. */
+     MCU_PROFILE("idx6012-block","iDX6012",NULL,"smbus-block-be",6,rgb6,"SMBus I801 adapter","docs/IDX6012_LED_SUPPORT.md"),
+     MCU_PROFILE("idx6012-v3-block","Default string","iDX6011_iDX6012 V3.0 241112","smbus-block-be",6,rgb6,"SMBus I801 adapter","docs/IDX6012_LED_SUPPORT.md"),
++    MCU_PROFILE("idx6011-block","iDX6011",NULL,"smbus-block-be",6,rgb6,"SMBus I801 adapter","docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md"),
+     MCU_PROFILE("idx6011pro-block","iDX6011 Pro",NULL,"smbus-block-be",6,idx6,"SMBus I801 adapter","docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md"),
++    MCU_PROFILE("idx6021-block","iDX6021",NULL,"smbus-block-be",6,idx6,"SMBus I801 adapter","docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md"),
+     N76_PROFILE("dxp480t-n76","DXP480T Plus",0,n76_power,"leds_mcu_n76e003"),
+     N76_PROFILE("dh2600-n76","DH2600",2,n76_dh2600,"leds_mcu_n76e003_dh2600"),
+     GPIO_PROFILE("dh2300-gpio","DH2300",2,gpio2,"rockchip,rk3576"),
+@@ -96,10 +102,17 @@ const struct ugreenctl_led_profile *ugreenctl_led_profiles(size_t *count)
+ const struct ugreenctl_led_profile *ugreenctl_led_profile_find(
+     const char *product_name, const char *product_version)
+ {
++    const char *candidate;
+     size_t i;
+     if (product_name == NULL) return NULL;
++    candidate = product_name;
++    if (!strncmp(candidate, "UGREEN ", 7) && candidate[7] != '\0' &&
++        strcmp(candidate + 7, "Default string") != 0)
++        candidate += 7;
+     for (i = 0; i < sizeof(profiles) / sizeof(profiles[0]); ++i) {
+-        if (strcmp(product_name, profiles[i].product_name) != 0) continue;
++        if (strcmp(product_name, profiles[i].product_name) != 0 &&
++            (candidate == product_name || profiles[i].dt_compatible != NULL ||
++             strcmp(candidate, profiles[i].product_name) != 0)) continue;
+         if (profiles[i].product_version != NULL &&
+             (product_version == NULL ||
+              strcmp(product_version, profiles[i].product_version) != 0)) continue;

@@ -115,8 +115,10 @@ function StandardLighting({ settings, networkLedAvailable = true, onChange, onSa
   </>;
 }
 
-function Power26Lighting({ settings, onApply }: { settings: IniData; onApply: (color: string, effect: string, threshold: number, off: boolean) => Promise<void> }) {
-  const color = 'preserve';
+function Power26Lighting({ settings, n76Direct = false, onApply }: { settings: IniData; n76Direct?: boolean; onApply: (color: string, effect: string, threshold: number, off: boolean) => Promise<void> }) {
+  const savedColor = settings.power26?.color || '';
+  const [selectedColor, setSelectedColor] = useState(['white', 'orange', 'preserve'].includes(savedColor) ? savedColor : 'white');
+  const color = n76Direct ? selectedColor : 'preserve';
   const [effect, setEffect] = useState(['steady', 'fast', 'slow', 'network'].includes(settings.power26?.effect || '') ? settings.power26?.effect || 'steady' : 'steady');
   const [threshold, setThreshold] = useState(boundedInt(settings.power26?.network_threshold_kbps, 1, 1048576, 32));
   const [busy, setBusy] = useState(false);
@@ -124,14 +126,18 @@ function Power26Lighting({ settings, onApply }: { settings: IniData; onApply: (c
     setBusy(true);
     try { await onApply(color, effect, threshold, off); } finally { setBusy(false); }
   };
-  const colorLabel = '保持设备当前颜色';
+  const colorLabels: Record<string, string> = { preserve: n76Direct ? '默认白光' : '保持设备当前颜色', white: '白光', orange: '橙光' };
+  const colorLabel = colorLabels[color] || '保持设备当前颜色';
   const effectLabel: Record<string, string> = { steady: '常亮', fast: '快闪', slow: '慢闪', breath: '呼吸', network: '网络活动' };
   return <div className="power26-layout">
     <article className="glass-surface power26-control-surface">
-      <div className="section-heading"><div><span className="section-kicker">DXP480T POWER LED</span><h2>电源灯控制</h2></div><span className="soft-badge">专用 N76E003 控制器</span></div>
-      <p className="surface-help">新版后端通过原厂 N76 驱动控制开关与闪烁。兼容入口不支持更改颜色或呼吸效果，颜色保持设备当前值。</p>
+      <div className="section-heading"><div><span className="section-kicker">DXP480T POWER LED</span><h2>电源灯控制</h2></div><span className="soft-badge">{n76Direct ? 'N76 官方协议直控' : '专用 N76E003 控制器'}</span></div>
+      <p className="surface-help">{n76Direct ? '当前系统无原厂 LED 驱动，已自动启用官方 N76 协议直控开关、闪烁与白/橙灯色（不支持任意呼吸周期）。' : '新版后端通过原厂 N76 驱动控制开关与闪烁。兼容入口不支持更改颜色或呼吸效果，颜色保持设备当前值。'}</p>
       <div className="power26-controller">
-        <div className="power26-preview"><span className="power26-lamp" data-color={color} data-effect={effect} /><div><small>效果预览</small><strong>{colorLabel} · {effectLabel[effect]}</strong></div></div>
+        <div className="power26-preview"><span className="power26-lamp" data-color={color === 'orange' ? 'red' : color} data-effect={effect} /><div><small>效果预览</small><strong>{colorLabel} · {effectLabel[effect]}</strong></div></div>
+        {n76Direct ? <fieldset className="power26-option-group"><legend>灯色（N76 直控）</legend><div className="power26-effect-options">
+          {([['white', 'bi-circle-fill', '白光', '正常运行指示'], ['orange', 'bi-exclamation-circle-fill', '橙光', '醒目提示色']] as const).map(([value, icon, label, detail]) => <label key={value} className="power26-choice effect-choice"><input type="radio" name="reactPower26Color" value={value} checked={(selectedColor === 'preserve' ? 'white' : selectedColor) === value} onChange={() => setSelectedColor(value)} /><i className={`bi ${icon}`} aria-hidden="true" /><span><strong>{label}</strong><small>{detail}</small></span></label>)}
+        </div></fieldset> : null}
         <fieldset className="power26-option-group"><legend>灯效</legend><div className="power26-effect-options">
           {([['steady', 'bi-brightness-high', '常亮', '持续点亮'], ['fast', 'bi-lightning-charge', '快闪', '快速闪烁'], ['slow', 'bi-clock', '慢闪', '缓慢闪烁'], ['network', 'bi-activity', '网络活动', '按网速闪动']] as const).map(([value, icon, label, detail]) => <label key={value} className="power26-choice effect-choice"><input type="radio" name="reactPower26Effect" value={value} checked={effect === value} onChange={() => setEffect(value)} /><i className={`bi ${icon}`} aria-hidden="true" /><span><strong>{label}</strong><small>{detail}</small></span></label>)}
         </div></fieldset>
@@ -139,14 +145,15 @@ function Power26Lighting({ settings, onApply }: { settings: IniData; onApply: (c
       </div>
       <div className="power26-actions"><button type="button" className="secondary-button" disabled={busy} onClick={() => void apply(true)}><i className="bi bi-power" aria-hidden="true" />关闭灯光</button><button type="button" className="primary-button" disabled={busy} onClick={() => void apply(false)}><i className="bi bi-check2-circle" aria-hidden="true" />{busy ? '正在应用…' : '应用灯光'}</button></div>
     </article>
-    <aside className="glass-surface power26-info-surface"><span className="surface-icon blue"><i className="bi bi-info-circle" aria-hidden="true" /></span><div><span className="section-kicker">480T ONLY</span><h2>当前机型专用页面</h2></div><p className="surface-help">此页面只会在 DXP480T / Plus 使用专用后端时显示，其他机型仍使用完整 RGB 灯控页面。</p><div className="power26-facts"><span><small>控制后端</small><strong>Almighty N76</strong></span><span><small>运行要求</small><strong>原厂 N76 驱动</strong></span><span><small>颜色</small><strong>保持当前颜色</strong></span><span><small>亮度调节</small><strong>不支持</strong></span></div></aside>
+    <aside className="glass-surface power26-info-surface"><span className="surface-icon blue"><i className="bi bi-info-circle" aria-hidden="true" /></span><div><span className="section-kicker">480T ONLY</span><h2>当前机型专用页面</h2></div><p className="surface-help">此页面只会在 DXP480T / Plus 使用专用后端时显示，其他机型仍使用完整 RGB 灯控页面。</p><div className="power26-facts"><span><small>控制后端</small><strong>{n76Direct ? 'N76 官方直控' : 'Almighty N76'}</strong></span><span><small>运行要求</small><strong>{n76Direct ? 'i2c-dev（免驱动）' : '原厂 N76 驱动'}</strong></span><span><small>颜色</small><strong>{n76Direct ? '白光 / 橙光' : '保持当前颜色'}</strong></span><span><small>硬盘/网络灯</small><strong>无实体灯</strong></span></div></aside>
   </div>;
 }
 
-export function LightingPage({ hidden, settings, power26, networkLedAvailable = true, onSettingsChange, onSave, onPower26Apply, onToast }: {
+export function LightingPage({ hidden, settings, power26, n76Direct = false, networkLedAvailable = true, onSettingsChange, onSave, onPower26Apply, onToast }: {
   hidden: boolean;
   settings: IniData;
   power26: boolean;
+  n76Direct?: boolean;
   networkLedAvailable?: boolean;
   onSettingsChange: (next: IniData) => void;
   onSave: () => Promise<void>;
@@ -154,6 +161,6 @@ export function LightingPage({ hidden, settings, power26, networkLedAvailable = 
   onToast: (message: string, type?: 'ok' | 'err') => void;
 }) {
   return <section className="react-view" hidden={hidden} aria-label="灯光设置">
-    {power26 ? <Power26Lighting settings={settings} onApply={onPower26Apply} /> : <StandardLighting settings={settings} networkLedAvailable={networkLedAvailable} onChange={onSettingsChange} onSave={onSave} onToast={onToast} />}
+    {power26 ? <Power26Lighting settings={settings} n76Direct={n76Direct} onApply={onPower26Apply} /> : <StandardLighting settings={settings} networkLedAvailable={networkLedAvailable} onChange={onSettingsChange} onSave={onSave} onToast={onToast} />}
   </section>;
 }

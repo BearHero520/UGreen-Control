@@ -363,20 +363,20 @@
     {
       "mode": "0755",
       "path": "usr/local/bin/ugreen_leds_cli",
-      "sha256": "797cc7fdb2994eabdd78932d2e04434013cbf3a43a43475a16210105e0795b5e",
-      "size": 640792
+      "sha256": "669fdc229e439d5aa0c192f52a11efee039fa9624332215d57ea1139c8727358",
+      "size": 657640
     },
     {
       "mode": "0755",
       "path": "usr/local/bin/ugreenctl",
-      "sha256": "cc4c7d15f5b392978dabce81ce2130875f268727407863b41cdf1c9fdf8f55c9",
-      "size": 817576
+      "sha256": "61fba9cbadbee329d0353a708fe1546af9bb8f83415f451af3e65ea72fc620d5",
+      "size": 852728
     },
     {
       "mode": "0755",
       "path": "usr/local/bin/ugreenctl-fand",
-      "sha256": "5e8a2e34c918a62a40625b6bdf9765d6ed9daadfc31faf8874c0c38161aa32f7",
-      "size": 120176
+      "sha256": "65fbe725cc77ce2082d97cff35bfd9a1bd7433a82351445ce2b0ae44eb7e3981",
+      "size": 141688
     },
     {
       "mode": "0755",
@@ -405,8 +405,8 @@
     {
       "mode": "0755",
       "path": "usr/local/lib/ugreenctl/models/dxp4800gt.so",
-      "sha256": "4c917a1c1e866c988e12d865cb21469e740182606edb9e0cbe1eece6e1f0d194",
-      "size": 69688
+      "sha256": "658cfb53fcdbbe25f0095dfeb6e919fffc13af31da2e27f0a57f1b6e6eece6e2",
+      "size": 75304
     },
     {
       "mode": "0755",
@@ -1461,8 +1461,8 @@
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/mcu-i2c-resilience.patch",
-      "sha256": "d596476fe50b2d283ea6ae8ee8ec9e5a0b7085926286dd1d1548d539b8c079e8",
-      "size": 22163
+      "sha256": "10b4b8a1e4c3dd86a236849de0fd5d7d22d68857fe7c43c0d8b77b8a5612ef72",
+      "size": 39352
     },
     {
       "mode": "0644",
@@ -1479,20 +1479,20 @@
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/scripts/prepare_dxp4800gt_diagnostics.py",
-      "sha256": "8d1e6d2c23d6127ba55357b547cfcbfc5410493ee8d9a944db950fc4285d4ccc",
-      "size": 6023
+      "sha256": "121473b5980043527b767ebe0017068f8f1af1cd1b53194c61f0e1593b18051f",
+      "size": 6345
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/tests/run_dxp4800gt_runtime.py",
-      "sha256": "09a1ec2d0a4f41e9a749888ac379cec1db15589eb132cbd2f6a9af335210bd72",
-      "size": 3999
+      "sha256": "e78bdd88d806be4c6d394604b80178f685087eb947439d9d4ea313280c389715",
+      "size": 4732
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/tests/test_dxp2800_led.c",
-      "sha256": "c877253e8514cc1d787936d1544d297fc96ff48179dc6c93aca2914385d208bb",
-      "size": 3950
+      "sha256": "e14ff77d6570b520783d7560009d14d5452a68e63b89ecc703f28f79c6f76fac",
+      "size": 4351
     },
     {
       "mode": "0644",
@@ -1503,44 +1503,50 @@
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/tests/test_dxp4800gt_discovery.c",
-      "sha256": "09882cd4b62c59aed7e459c00a1adb5cd4319ea72f00335cae0953d77d9b6e00",
-      "size": 5488
+      "sha256": "1256958ed4fbb4a3f0071455550fd58fd5949723fa9ce34dc2e4e42ce1d22d14",
+      "size": 5589
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/tests/test_idx6012_led.c",
-      "sha256": "621ddb2f231174c147f8a594ce8b470194f13f5af05da4b6565a8cfbd95d8ca6",
-      "size": 8124
+      "sha256": "c72248116620b552955dc3ef9fa865633422971040314e9fb6cd25c94e804cfe",
+      "size": 8265
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/tests/test_led_mcu_resilience.c",
-      "sha256": "8f9ac5eff457ba861988c44fd470a630e83e09684343b1534a5d64aebf3a2620",
-      "size": 17263
+      "sha256": "8917e6ccfcc5d9ddee8db41e81a66cfce03a4eac1a0ba25c46ce07a692443402",
+      "size": 18512
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/core/hardware_cli.c",
-      "sha256": "894e7056e5384b6ebffb0b3cc3306c63b3898f55fb3e819aa5a0f9962dad08fe",
-      "size": 59284
+      "sha256": "3bfef94fd24c06d1e512176fe142f81afdedee27bbc8409a55c97b2c72f56b73",
+      "size": 59707
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/core/hardware_cli.h",
-      "sha256": "cd4f1aa124bea7fc064e5e70837880d9c6458991d538dfcf4ecbb3f5f299d41d",
-      "size": 1997
+      "sha256": "87d0a35f1f63d42cb672875846363e4d9cd0ddd233c309e80698bddd7b4b2dd0",
+      "size": 2014
+    },
+    {
+      "mode": "0644",
+      "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/core/identity.c",
+      "sha256": "c82b71500bc8e796ae0f02e1e67c1dc87edc33c72216d8af6ec9ca587337cdce",
+      "size": 9334
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/core/main.c",
-      "sha256": "22111de06d53a85186b48d707a3c320323b2adee94e58eca417983bb662bc4fe",
-      "size": 23389
+      "sha256": "b292ccdd0b191837882ac9f7b8eaa1e31932aadbfb4a5bd614891601e7cb9833",
+      "size": 23346
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/disk/disk.c",
-      "sha256": "2b7359754c44deb114a5ece64dbed4a7bbdf91cdeef0f9940bf5919c026ab520",
-      "size": 79690
+      "sha256": "0d8c956b1f98ad231fc15fa226a45b28eedfc835d0f2ed0414689a91f10f8ac8",
+      "size": 95596
     },
     {
       "mode": "0644",
@@ -1551,8 +1557,14 @@
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/docs/ALL_MODELS_DISK_EVIDENCE.zh-CN.md",
-      "sha256": "f25f3a2f104b573f753fee4fb60498ccd0303d07539590d04227e331f39b66df",
-      "size": 27354
+      "sha256": "90cd4d18c5b02e9acecc5cf37a484423aee16e3b4ad57b23192c3381b633bfda",
+      "size": 28143
+    },
+    {
+      "mode": "0644",
+      "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md",
+      "sha256": "24a562517446957d220487801cc9e57b24c4a4b97baa982d10a3874ea51dd83a",
+      "size": 26686
     },
     {
       "mode": "0644",
@@ -1574,21 +1586,45 @@
     },
     {
       "mode": "0644",
+      "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/fan/thermal_curve.c",
+      "sha256": "67af23c6642368ef29391f5526fbd006bcf3f269c04095488f0ad9e9b8a6de2e",
+      "size": 46394
+    },
+    {
+      "mode": "0644",
+      "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/models/led_profiles.c",
+      "sha256": "be27dd2101c1f1de2249c5c2e1a82ccc36529e39ba976a4eecec27ff6ce52bbb",
+      "size": 9633
+    },
+    {
+      "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/tests/test_disk_mapping.c",
-      "sha256": "ff171106f1e51713d18ff71ada867f08221d3b7bd51a6424aeddd82d9bb3e2bd",
-      "size": 67929
+      "sha256": "77f63d8640695e550b81fd85151c2998a2b6596b9938f9d8d6fe097d17fb4d17",
+      "size": 73269
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/tests/test_hardware_cli.c",
-      "sha256": "377a02777e53bcf486cff74f17590ccc1fcae22c2d4edbe513f294f703895e5a",
-      "size": 42320
+      "sha256": "7c6e2552e862d91a0e3e6a27918f6cfb42f82dda4294bca64e8f2ddf3855a2fd",
+      "size": 43472
+    },
+    {
+      "mode": "0644",
+      "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/tests/test_identity.c",
+      "sha256": "50247b5cd555a62c15e5e8d7de328347951cdf108dcbc75a650a898580b2b8ff",
+      "size": 8771
     },
     {
       "mode": "0644",
       "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/tests/test_it55_dxp4800gt.c",
       "sha256": "00c6951a01a1f70f22535ac03c087f2b41ef01630088c52970d72db90e71d35a",
       "size": 6171
+    },
+    {
+      "mode": "0644",
+      "path": "usr/local/share/doc/ugreenctl/dxp4800gt-fnos-extension/upstream/tests/test_led.c",
+      "sha256": "2f24c5cb7a521aab9e0dfd90e6ecf7d338f98c5d6c693acbd0503bc1c1f497c2",
+      "size": 43035
     },
     {
       "mode": "0644",
@@ -4385,17 +4421,18 @@
     "changed_payloads": [
       "usr/local/bin/ugreen_leds_cli",
       "usr/local/bin/ugreenctl",
+      "usr/local/bin/ugreenctl-fand",
       "usr/local/lib/ugreenctl/models/dxp4800gt.so"
     ],
     "id": "dxp4800gt-fnos-20261116",
     "led_build": {
-      "binary_sha256": "797cc7fdb2994eabdd78932d2e04434013cbf3a43a43475a16210105e0795b5e",
+      "binary_sha256": "669fdc229e439d5aa0c192f52a11efee039fa9624332215d57ea1139c8727358",
       "patch_sha256": "7c923f16e72f1095c21382b804467a590cf20cc9984b0778adb562fc75849ee4",
       "patches": {
         "dxp2800-em26.patch": "7c923f16e72f1095c21382b804467a590cf20cc9984b0778adb562fc75849ee4",
         "dxp4800gt-multibus.patch": "4b3994de46ba8c2f9d7da617795786f698621ac6510bef59bd767670e3f4916e",
         "idx6012-block.patch": "73fbec5666cc2d0e31f49fae1b774f308d0f28649d93622a29215c7efee2f09b",
-        "mcu-i2c-resilience.patch": "d596476fe50b2d283ea6ae8ee8ec9e5a0b7085926286dd1d1548d539b8c079e8"
+        "mcu-i2c-resilience.patch": "10b4b8a1e4c3dd86a236849de0fd5d7d22d68857fe7c43c0d8b77b8a5612ef72"
       },
       "physical_validation": "not-performed",
       "source_revision": "aff7991ee58709ad34b5afbc2787f0d21300368d",
@@ -4403,55 +4440,61 @@
         "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/dxp2800-em26.patch": "7c923f16e72f1095c21382b804467a590cf20cc9984b0778adb562fc75849ee4",
         "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/dxp4800gt-multibus.patch": "4b3994de46ba8c2f9d7da617795786f698621ac6510bef59bd767670e3f4916e",
         "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/idx6012-block.patch": "73fbec5666cc2d0e31f49fae1b774f308d0f28649d93622a29215c7efee2f09b",
-        "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/mcu-i2c-resilience.patch": "d596476fe50b2d283ea6ae8ee8ec9e5a0b7085926286dd1d1548d539b8c079e8",
+        "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/mcu-i2c-resilience.patch": "10b4b8a1e4c3dd86a236849de0fd5d7d22d68857fe7c43c0d8b77b8a5612ef72",
         "scripts/build_led_compat.py": "8e46dcb14bee7c4163935ba7762b1bc2d1082b3504b7d3de2829b983141f2367",
-        "tests/test_dxp2800_led.c": "c877253e8514cc1d787936d1544d297fc96ff48179dc6c93aca2914385d208bb",
+        "tests/test_dxp2800_led.c": "e14ff77d6570b520783d7560009d14d5452a68e63b89ecc703f28f79c6f76fac",
         "tests/test_dxp4800gt_bus.c": "21866dbe16f1d6b05c9bd39145d7f6791952c37f5e463c138f0484d9b93efbd5",
-        "tests/test_dxp4800gt_discovery.c": "09882cd4b62c59aed7e459c00a1adb5cd4319ea72f00335cae0953d77d9b6e00",
-        "tests/test_idx6012_led.c": "621ddb2f231174c147f8a594ce8b470194f13f5af05da4b6565a8cfbd95d8ca6",
-        "tests/test_led_mcu_resilience.c": "8f9ac5eff457ba861988c44fd470a630e83e09684343b1534a5d64aebf3a2620"
+        "tests/test_dxp4800gt_discovery.c": "1256958ed4fbb4a3f0071455550fd58fd5949723fa9ce34dc2e4e42ce1d22d14",
+        "tests/test_idx6012_led.c": "c72248116620b552955dc3ef9fa865633422971040314e9fb6cd25c94e804cfe",
+        "tests/test_led_mcu_resilience.c": "8917e6ccfcc5d9ddee8db41e81a66cfce03a4eac1a0ba25c46ce07a692443402"
       },
       "tests": {
-        "test-dxp2800-led": "ecca13ae33c38ffe346cc4213a6f4d9ee09b458b1572edf6eceb7f5ba05c38f0",
+        "test-dxp2800-led": "9e72272e363dcce005172067ee7ee7ae10ced4b5eec4483b4ace9303b397c9b5",
         "test-dxp4800gt-bus": "73db9e13aa8dda4f2264331a027c6da29621ab5e03784f281ceb94bd46f4e95a",
-        "test-dxp4800gt-discovery": "50db1814c3f15f3d165ca57b10f35423cd3f7a6a1bb782993645118c11216c70",
-        "test-idx6012-led": "76a3f7f77431dbab0a0fd256f928aec354066e7c563e02ed8147a1ba74cea2e5",
-        "test-led-mcu-resilience": "612681ec3ea7c4752018eb3cc2e7bb16510fd194f2d47ac842df437281d1c5e5"
+        "test-dxp4800gt-discovery": "80c7ea0ba79fe81e91e49285c371542fd1bc8912421755010db07d77d76c2cfb",
+        "test-idx6012-led": "07c4b5de5dba5aba4e6bc9177e20c228528abb2dff2b60e6f88e162131d4801e",
+        "test-led-mcu-resilience": "5db65e761e61e5cc86eb867965f4ca3ed70eab1b0a8ed634afb9c7033614579b"
       }
     },
     "physical_validation": "not-performed",
     "runtime_tests": {
-      "binary_sha256": "797cc7fdb2994eabdd78932d2e04434013cbf3a43a43475a16210105e0795b5e",
-      "cases": 18,
+      "binary_sha256": "669fdc229e439d5aa0c192f52a11efee039fa9624332215d57ea1139c8727358",
+      "cases": 31,
       "physical_validation": "not-performed",
-      "test_source_sha256": "09a1ec2d0a4f41e9a749888ac379cec1db15589eb132cbd2f6a9af335210bd72"
+      "test_source_sha256": "e78bdd88d806be4c6d394604b80178f685087eb947439d9d4ea313280c389715"
     },
     "source_sha256": {
       "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/dxp2800-em26.patch": "7c923f16e72f1095c21382b804467a590cf20cc9984b0778adb562fc75849ee4",
       "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/dxp4800gt-multibus.patch": "4b3994de46ba8c2f9d7da617795786f698621ac6510bef59bd767670e3f4916e",
       "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/idx6012-block.patch": "73fbec5666cc2d0e31f49fae1b774f308d0f28649d93622a29215c7efee2f09b",
-      "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/mcu-i2c-resilience.patch": "d596476fe50b2d283ea6ae8ee8ec9e5a0b7085926286dd1d1548d539b8c079e8",
+      "App.Native.UGreenLED/app/server/vendor/ugreen_leds_controller/patches/mcu-i2c-resilience.patch": "10b4b8a1e4c3dd86a236849de0fd5d7d22d68857fe7c43c0d8b77b8a5612ef72",
       "docs/DXP4800GT_LED_SUPPORT.md": "34b69c7c602ec04c2c3034eb3dc9d58d64e564a21d3fe9ffc45106c5e1dd0a95",
       "scripts/build_led_compat.py": "8e46dcb14bee7c4163935ba7762b1bc2d1082b3504b7d3de2829b983141f2367",
-      "scripts/prepare_dxp4800gt_diagnostics.py": "8d1e6d2c23d6127ba55357b547cfcbfc5410493ee8d9a944db950fc4285d4ccc",
-      "tests/run_dxp4800gt_runtime.py": "09a1ec2d0a4f41e9a749888ac379cec1db15589eb132cbd2f6a9af335210bd72",
-      "tests/test_dxp2800_led.c": "c877253e8514cc1d787936d1544d297fc96ff48179dc6c93aca2914385d208bb",
+      "scripts/prepare_dxp4800gt_diagnostics.py": "121473b5980043527b767ebe0017068f8f1af1cd1b53194c61f0e1593b18051f",
+      "tests/run_dxp4800gt_runtime.py": "e78bdd88d806be4c6d394604b80178f685087eb947439d9d4ea313280c389715",
+      "tests/test_dxp2800_led.c": "e14ff77d6570b520783d7560009d14d5452a68e63b89ecc703f28f79c6f76fac",
       "tests/test_dxp4800gt_bus.c": "21866dbe16f1d6b05c9bd39145d7f6791952c37f5e463c138f0484d9b93efbd5",
-      "tests/test_dxp4800gt_discovery.c": "09882cd4b62c59aed7e459c00a1adb5cd4319ea72f00335cae0953d77d9b6e00",
-      "tests/test_idx6012_led.c": "621ddb2f231174c147f8a594ce8b470194f13f5af05da4b6565a8cfbd95d8ca6",
-      "tests/test_led_mcu_resilience.c": "8f9ac5eff457ba861988c44fd470a630e83e09684343b1534a5d64aebf3a2620",
-      "upstream/core/hardware_cli.c": "894e7056e5384b6ebffb0b3cc3306c63b3898f55fb3e819aa5a0f9962dad08fe",
-      "upstream/core/hardware_cli.h": "cd4f1aa124bea7fc064e5e70837880d9c6458991d538dfcf4ecbb3f5f299d41d",
-      "upstream/core/main.c": "22111de06d53a85186b48d707a3c320323b2adee94e58eca417983bb662bc4fe",
-      "upstream/disk/disk.c": "2b7359754c44deb114a5ece64dbed4a7bbdf91cdeef0f9940bf5919c026ab520",
+      "tests/test_dxp4800gt_discovery.c": "1256958ed4fbb4a3f0071455550fd58fd5949723fa9ce34dc2e4e42ce1d22d14",
+      "tests/test_idx6012_led.c": "c72248116620b552955dc3ef9fa865633422971040314e9fb6cd25c94e804cfe",
+      "tests/test_led_mcu_resilience.c": "8917e6ccfcc5d9ddee8db41e81a66cfce03a4eac1a0ba25c46ce07a692443402",
+      "upstream/core/hardware_cli.c": "3bfef94fd24c06d1e512176fe142f81afdedee27bbc8409a55c97b2c72f56b73",
+      "upstream/core/hardware_cli.h": "87d0a35f1f63d42cb672875846363e4d9cd0ddd233c309e80698bddd7b4b2dd0",
+      "upstream/core/identity.c": "c82b71500bc8e796ae0f02e1e67c1dc87edc33c72216d8af6ec9ca587337cdce",
+      "upstream/core/main.c": "b292ccdd0b191837882ac9f7b8eaa1e31932aadbfb4a5bd614891601e7cb9833",
+      "upstream/disk/disk.c": "0d8c956b1f98ad231fc15fa226a45b28eedfc835d0f2ed0414689a91f10f8ac8",
       "upstream/disk/firmware_profiles.c": "7a8c0f6c2b0278031199d3a25d043c102d8a470ec4cba662eb442866e2477b0c",
-      "upstream/docs/ALL_MODELS_DISK_EVIDENCE.zh-CN.md": "f25f3a2f104b573f753fee4fb60498ccd0303d07539590d04227e331f39b66df",
+      "upstream/docs/ALL_MODELS_DISK_EVIDENCE.zh-CN.md": "90cd4d18c5b02e9acecc5cf37a484423aee16e3b4ad57b23192c3381b633bfda",
+      "upstream/docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md": "24a562517446957d220487801cc9e57b24c4a4b97baa982d10a3874ea51dd83a",
       "upstream/docs/DXP4800GT_HARDWARE_AUDIT.zh-CN.md": "0801f16f3a22d40f4205daf0a61ccfb0847c53b6229d18a5b59f9ccb5864093c",
       "upstream/ec/it55_dxp4800gt.c": "b42f0e86594eee6f6ae22a76f41526f14e93005216f9687b879b70e47674fbb9",
       "upstream/ec/it55_dxp4800gt.h": "8f3b520323a18ae48177d0934fe27853c23ab4c2e799e31e0c25752da99062f2",
-      "upstream/tests/test_disk_mapping.c": "ff171106f1e51713d18ff71ada867f08221d3b7bd51a6424aeddd82d9bb3e2bd",
-      "upstream/tests/test_hardware_cli.c": "377a02777e53bcf486cff74f17590ccc1fcae22c2d4edbe513f294f703895e5a",
-      "upstream/tests/test_it55_dxp4800gt.c": "00c6951a01a1f70f22535ac03c087f2b41ef01630088c52970d72db90e71d35a"
+      "upstream/fan/thermal_curve.c": "67af23c6642368ef29391f5526fbd006bcf3f269c04095488f0ad9e9b8a6de2e",
+      "upstream/models/led_profiles.c": "be27dd2101c1f1de2249c5c2e1a82ccc36529e39ba976a4eecec27ff6ce52bbb",
+      "upstream/tests/test_disk_mapping.c": "77f63d8640695e550b81fd85151c2998a2b6596b9938f9d8d6fe097d17fb4d17",
+      "upstream/tests/test_hardware_cli.c": "7c6e2552e862d91a0e3e6a27918f6cfb42f82dda4294bca64e8f2ddf3855a2fd",
+      "upstream/tests/test_identity.c": "50247b5cd555a62c15e5e8d7de328347951cdf108dcbc75a650a898580b2b8ff",
+      "upstream/tests/test_it55_dxp4800gt.c": "00c6951a01a1f70f22535ac03c087f2b41ef01630088c52970d72db90e71d35a",
+      "upstream/tests/test_led.c": "2f24c5cb7a521aab9e0dfd90e6ecf7d338f98c5d6c693acbd0503bc1c1f497c2"
     }
   },
   "package": "ugreenctl-almighty-0.2.0-linux-x86_64-preview",

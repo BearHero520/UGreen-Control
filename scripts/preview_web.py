@@ -39,20 +39,27 @@ def manifest_version() -> str:
 CURRENT_VERSION = manifest_version()
 
 PROFILE_META = {
+    "dh2600": ("UGREEN DH2600", "experimental", 2, 0, False),
+    "dh2300": ("UGREEN DH2300", "experimental", 2, 1, False),
+    "dh4300_plus": ("UGREEN DH4300 Plus", "experimental", 4, 1, False),
     "dx4600": ("UGREEN DX4600 Pro", "stable", 4, 1, True),
     "dx4700": ("UGREEN DX4700+", "stable", 4, 1, True),
     "dxp2800": ("UGREEN DXP2800", "stable", 2, 1, True),
+    "dxp2800s": ("UGREEN DXP2800S", "experimental", 2, 1, True),
     "dxp2800_gt": ("UGREEN DXP2800 GT", "unverified", 2, 1, True),
     "dxp4800": ("UGREEN DXP4800", "stable", 4, 1, True),
     "dxp4800_plus": ("UGREEN DXP4800 Plus", "stable", 4, 1, True),
     "dxp4800_pro": ("UGREEN DXP4800 Pro", "unverified", 4, 1, True),
     "dxp4800s": ("UGREEN DXP4800S", "experimental", 4, 1, True),
     "dxp4800_gt": ("UGREEN DXP4800 GT", "experimental", 4, 1, True),
+    "dxp4900": ("UGREEN DXP4900", "experimental", 4, 1, True),
     "dxp6800": ("UGREEN DXP6800 Pro", "stable", 6, 1, True),
     "dxp8800": ("UGREEN DXP8800 Plus", "stable", 8, 1, True),
     "dxp480t_plus": ("UGREEN DXP480T / DXP480T Plus", "limited", 0, 0, False),
     "idx6011": ("UGREEN iDX6011", "experimental", 6, 1, True),
     "idx6011_pro": ("UGREEN iDX6011 Pro", "experimental", 6, 2, True),
+    "idx6012": ("UGREEN iDX6012", "experimental", 6, 1, True),
+    "idx6021": ("UGREEN iDX6021", "experimental", 6, 2, True),
 }
 
 # Preview-only fixture mirroring the records shipped with UGREEN-NAS-Hardware.
@@ -615,6 +622,8 @@ class PreviewHandler(BaseHTTPRequestHandler):
             return
         if path == "/mapping":
             disk_count = STATE.profile_meta()[2]
+            map_mode = STATE.settings.setdefault("behavior", OrderedDict()).get("disk_map_mode", "auto")
+            source = "manual-position" if map_mode == "position" else "manual-disk" if map_mode == "disk" else "verified-topology"
             states = ["active", "idle", "standby", "idle", "deep_sleep", "active"]
             speeds = [
                 (disk["device"], STATE.active_led_map().get(disk["device"], ""), states[index],
@@ -624,9 +633,26 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 if disk["device"] in STATE.active_led_map()
             ]
             self.send_json({"ok": True, "mapping": [
-                {"device": dev, "led": led, "state": state, "read_kbps": read, "write_kbps": write, "total_kbps": read + write, "updated_at": int(now)}
+                {"device": dev, "led": led, "state": state, "read_kbps": read, "write_kbps": write, "total_kbps": read + write, "updated_at": int(now), "mapping_source": source}
                 for dev, led, state, read, write in speeds
             ]})
+            return
+        if path == "/hardware/reprobe":
+            if not self.require_post(method):
+                return
+            with STATE.lock:
+                hardware = STATE.settings.setdefault("hardware", OrderedDict())
+                configured = hardware.get("backend", "auto")
+                selected_profile = STATE.selected_profile()
+                disk_count = PROFILE_META.get(selected_profile, ("未知机型", "unknown", 0, 1, True))[2]
+                active = "power-0x26" if selected_profile == "dxp480t_plus" and configured != "sysfs" else ("sysfs" if STATE.driver_loaded and configured != "cli" else "cli")
+            STATE.add_log("INFO", "hardware.reprobed", "已重新探测硬件控制后端与盘位映射", backend=active, disk_count=disk_count)
+            self.send_json({
+                "ok": True,
+                "backend_active": active,
+                "disk_count": disk_count,
+                "message": f"硬件重探测完成（后端：{active}，已映射 {disk_count} 块硬盘）",
+            })
             return
         if path == "/settings":
             if method == "POST":

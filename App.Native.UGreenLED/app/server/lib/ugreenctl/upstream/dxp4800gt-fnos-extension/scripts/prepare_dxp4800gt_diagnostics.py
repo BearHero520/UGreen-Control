@@ -59,15 +59,20 @@ def main():
         payload[prefix + name] = data
     build = UPSTREAM / 'firmware-inbox/work/dxp4800gt-ca2e91fa/upstream-build'
     changed = ('usr/local/bin/ugreen_leds_cli', 'usr/local/bin/ugreenctl',
+               'usr/local/bin/ugreenctl-fand',
                'usr/local/lib/ugreenctl/models/dxp4800gt.so')
     payload[changed[1]] = (build / 'ugreenctl').read_bytes()
-    payload[changed[2]] = (build / 'models/dxp4800gt.so').read_bytes()
+    payload[changed[2]] = (build / 'ugreenctl-fand').read_bytes()
+    payload[changed[3]] = (build / 'models/dxp4800gt.so').read_bytes()
     if b'device\tinterface\tslot_name\tled' not in payload[changed[1]]:
         raise ValueError('Upstream binary lacks the disk topology TSV contract')
-    for name in ('core/hardware_cli.c', 'core/hardware_cli.h', 'core/main.c',
+    for name in ('core/hardware_cli.c', 'core/hardware_cli.h', 'core/identity.c', 'core/main.c',
                  'disk/disk.c', 'disk/firmware_profiles.c', 'docs/ALL_MODELS_DISK_EVIDENCE.zh-CN.md',
                  'ec/it55_dxp4800gt.c', 'ec/it55_dxp4800gt.h', 'docs/DXP4800GT_HARDWARE_AUDIT.zh-CN.md',
-                 'tests/test_disk_mapping.c', 'tests/test_hardware_cli.c', 'tests/test_it55_dxp4800gt.c'):
+                 'fan/thermal_curve.c',
+                 'models/led_profiles.c', 'docs/ALL_MODELS_LED_EVIDENCE.zh-CN.md',
+                 'tests/test_disk_mapping.c', 'tests/test_hardware_cli.c', 'tests/test_identity.c',
+                 'tests/test_it55_dxp4800gt.c', 'tests/test_led.c'):
         data = (UPSTREAM / name).read_bytes()
         payload[prefix + 'upstream/' + name] = data
         hashes['upstream/' + name] = sha(data)
