@@ -612,19 +612,48 @@ collect_application() {
     fi
 
     printf '\n[daemon-runtime]\n'
-    for pid_file in \
-        "${UGREEN_RUNTIME_DIR:-/run/$APP_NAME}/led_daemon.pid" \
-        "$var_root/run/led_daemon.pid" \
-        "$var_root/led_daemon.pid"; do
-        [[ -r "$pid_file" && ! -L "$pid_file" ]] || continue
-        pid=$(read_value "$pid_file")
-        printf 'pid_file=%s pid=%s' "$pid_file" "$pid"
-        if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
-            printf ' running=true\n'
-        else
-            printf ' running=false\n'
-        fi
+    local runtime_root="${UGREEN_RUNTIME_DIR:-/run/$APP_NAME}" pid_name
+    for pid_name in led_daemon.pid fan-curve.pid fan-telemetry.pid; do
+        for pid_file in \
+            "$runtime_root/$pid_name" \
+            "$var_root/run/$pid_name" \
+            "$var_root/$pid_name"; do
+            [[ -r "$pid_file" && ! -L "$pid_file" ]] || continue
+            pid=$(read_value "$pid_file")
+            printf 'pid_file=%s pid=%s' "$pid_file" "$pid"
+            if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+                printf ' running=true\n'
+            else
+                printf ' running=false\n'
+            fi
+        done
     done
+
+    printf '\n[fan-curve-runtime]\n'
+    local curve_conf="$var_root/fan-curve.conf"
+    local curve_state="$runtime_root/fan-curve.state"
+    local curve_log="$var_root/log/fan-curve.log"
+    if [[ -r "$curve_conf" && ! -L "$curve_conf" ]]; then
+        printf 'fan_curve_config_path=%s\n' "$curve_conf"
+        head -c 4096 "$curve_conf" 2>/dev/null || true
+        printf '\n'
+    else
+        printf 'fan_curve_config_path=<unavailable>\n'
+    fi
+    if [[ -r "$curve_state" && ! -L "$curve_state" ]]; then
+        printf 'fan_curve_state_path=%s\n' "$curve_state"
+        head -c 4096 "$curve_state" 2>/dev/null || true
+        printf '\n'
+    else
+        printf 'fan_curve_state_path=<unavailable>\n'
+    fi
+    if [[ -r "$curve_log" && ! -L "$curve_log" ]]; then
+        printf 'fan_curve_log_path=%s\n' "$curve_log"
+        tail -n 50 "$curve_log" 2>/dev/null | tail -c 8192 || true
+        printf '\n'
+    else
+        printf 'fan_curve_log_path=<unavailable>\n'
+    fi
 }
 
 collect_report() {

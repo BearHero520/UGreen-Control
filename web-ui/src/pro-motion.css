@@ -1,0 +1,255 @@
+/* ==========================================================================
+   UGREEN UI PRO — Motion, LED Light Physics & Mechanical Animation System
+   ========================================================================== */
+
+@keyframes pro-view-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pro-card-stagger {
+  0% {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pro-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -18px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes pro-dropdown-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pro-dropdown-in-up {
+  0% {
+    opacity: 0;
+    transform: translateY(calc(-100% + 6px)) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(-100%) scale(1);
+  }
+}
+
+/* Realistic physical LED blink physics (sharp phosphor rise, natural decay) */
+@keyframes pro-led-blink-low {
+  0%, 100% { opacity: 1; filter: brightness(1.15); }
+  52% { opacity: 0.92; filter: brightness(1.05); }
+  62% { opacity: 0.14; filter: brightness(0.45); }
+  88% { opacity: 0.18; filter: brightness(0.5); }
+}
+
+@keyframes pro-led-blink-mid {
+  0%, 100% { opacity: 1; filter: brightness(1.22); }
+  45% { opacity: 0.95; filter: brightness(1.1); }
+  55% { opacity: 0.1; filter: brightness(0.4); }
+  85% { opacity: 0.14; filter: brightness(0.45); }
+}
+
+@keyframes pro-led-blink-high {
+  0%, 100% { opacity: 1; filter: brightness(1.35); }
+  40% { opacity: 0.95; }
+  50% { opacity: 0.08; filter: brightness(0.35); }
+  75% { opacity: 0.98; }
+  85% { opacity: 0.12; }
+}
+
+@keyframes pro-led-breathe {
+  0%, 100% { opacity: 0.28; filter: brightness(0.75); }
+  50% { opacity: 1; filter: brightness(1.25); }
+}
+
+@keyframes pro-led-locate {
+  0%, 100% { opacity: 1; transform: scale(1.28); filter: brightness(1.65); }
+  50% { opacity: 0.1; transform: scale(0.88); filter: brightness(0.4); }
+}
+
+/* Spinning mechanical fan impeller */
+@keyframes pro-fan-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Expanding status sonar ring */
+@keyframes pro-sonar-pulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.8;
+  }
+  70% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.25);
+    opacity: 0;
+  }
+}
+
+/* Shimmer highlight sweeping across active telemetry progress bars */
+@keyframes pro-bar-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+/* Subtle metallic sheen on NAS chassis */
+@keyframes pro-chassis-sheen {
+  0%, 100% { opacity: 0.22; }
+  50% { opacity: 0.42; }
+}
+
+/* Airflow streamlines inside thermal X-ray view */
+@keyframes pro-airflow-dash {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* Bay scan bracket glow when selected */
+@keyframes pro-bay-scan {
+  0% { transform: translateY(-100%); opacity: 0; }
+  20% { opacity: 0.85; }
+  80% { opacity: 0.85; }
+  100% { transform: translateY(420%); opacity: 0; }
+}
+
+@keyframes pro-spin-once {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes pro-float-subtle {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+/* Utility classes for LED effects */
+.led-fx-steady {
+  opacity: 1;
+}
+.led-fx-off {
+  opacity: 0.16;
+  filter: saturate(0.15) brightness(0.45);
+}
+.led-fx-blink-low {
+  animation: pro-led-blink-low 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.led-fx-blink-mid {
+  animation: pro-led-blink-mid 0.68s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.led-fx-blink-high {
+  animation: pro-led-blink-high 0.26s linear infinite;
+}
+.led-fx-breathe {
+  animation: pro-led-breathe 2.6s ease-in-out infinite;
+}
+.led-fx-locate {
+  animation: pro-led-locate 0.22s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.pro-fan-rotor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pro-fan-spin var(--fan-duration, 1.4s) linear infinite;
+}
+
+.pro-fan-rotor.is-paused {
+  animation-play-state: paused;
+}
+
+.pro-airflow-line {
+  stroke-dasharray: 7 5;
+  animation: pro-airflow-dash var(--flow-duration, 1.1s) linear infinite;
+}
+
+.pro-refresh-spin {
+  animation: pro-spin-once 0.72s linear infinite;
+}
+
+@keyframes pro-tab-icon-pop {
+  0% { transform: scale(0.86); }
+  55% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+
+@keyframes pro-topbar-title-in {
+  0% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pro-tab-panel-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Staggered card entrance inside active view */
+.pro-topbar-title {
+  animation: pro-topbar-title-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pro-view:not([hidden]) {
+  animation: pro-view-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pro-view:not([hidden]) .pro-card {
+  animation: pro-card-stagger 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pro-view .pro-card:nth-child(2) { animation-delay: 45ms; }
+.pro-view .pro-card:nth-child(3) { animation-delay: 90ms; }
+.pro-view .pro-card:nth-child(4) { animation-delay: 135ms; }
+.pro-view .pro-card:nth-child(5) { animation-delay: 180ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pro-view,
+  .pro-view .pro-card,
+  .led-fx-blink-low,
+  .led-fx-blink-mid,
+  .led-fx-blink-high,
+  .led-fx-breathe,
+  .led-fx-locate,
+  .pro-fan-rotor,
+  .pro-airflow-line,
+  .pro-refresh-spin {
+    animation: none !important;
+    transition: none !important;
+  }
+}

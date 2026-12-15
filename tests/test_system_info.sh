@@ -44,4 +44,20 @@ assert_eq "$(system_info_load_averages)" "0.12|0.34|0.56"
 assert_eq "$(system_info_memory_metrics)" "16384|4096|25"
 assert_eq "$(system_info_cpu_temperature)" "47.0"
 
+# Regression: coretemp Package id 0 (temp1_input) must beat earlier Super I/O
+# (it8613 CPUTIN) and lexicographically earlier E-core (temp10_input).
+TMP2=$(mktemp -d)
+trap 'rm -rf "$TMP" "$TMP2"' EXIT
+mkdir -p "$TMP2/sys/class/hwmon/hwmon0" "$TMP2/sys/class/hwmon/hwmon1"
+printf '%s\n' 'it8613' > "$TMP2/sys/class/hwmon/hwmon0/name"
+printf '%s\n' 'CPUTIN' > "$TMP2/sys/class/hwmon/hwmon0/temp1_label"
+printf '%s\n' '29000' > "$TMP2/sys/class/hwmon/hwmon0/temp1_input"
+printf '%s\n' 'coretemp' > "$TMP2/sys/class/hwmon/hwmon1/name"
+printf '%s\n' 'Core 8' > "$TMP2/sys/class/hwmon/hwmon1/temp10_label"
+printf '%s\n' '43000' > "$TMP2/sys/class/hwmon/hwmon1/temp10_input"
+printf '%s\n' 'Package id 0' > "$TMP2/sys/class/hwmon/hwmon1/temp1_label"
+printf '%s\n' '68500' > "$TMP2/sys/class/hwmon/hwmon1/temp1_input"
+SYSTEM_INFO_SYS_ROOT="$TMP2/sys"
+assert_eq "$(system_info_cpu_temperature)" "68.5"
+
 echo "system info tests passed"

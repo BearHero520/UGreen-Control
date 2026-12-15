@@ -1,20 +1,71 @@
-# ugreenctl
+# UGREEN NAS Hardware
 
-Experimental N76 userspace control (no module builder): [usage and unverified-output semantics](docs/N76_DIRECT_CONTROL.zh-CN.md).
+`ugreenctl` is an open-source Linux userspace hardware-management utility for
+UGREEN NAS systems. Its command-line interface lets you inspect hardware and
+manage supported models' LEDs, fans, AC-power recovery, and wake settings.
+Use it over SSH or as a hardware backend for another application.
 
-The `Almighty` branch adds native LED control, physical SATA/NVMe bay mapping and an
-optional `ugreen_leds_cli` argument-compatible executable. See
-[LED and disk commands](docs/LED_CONTROL.zh-CN.md) for commands, evidence and
-model-specific limits. These built-in capability profiles are independent of
-the older fan/power model-plugin ABI; LED writes remain experimental.
+[中文文档](README.zh-CN.md) · [Downloads](https://github.com/BearHero520/UGREEN-NAS-Hardware/releases) ·
+[Compatibility catalog](docs/COMPATIBILITY.md) · [Issues](https://github.com/BearHero520/UGREEN-NAS-Hardware/issues)
+
+## Features
+
+| Feature | What it provides |
+| --- | --- |
+| Model and hardware detection | Exact-model routing, available plugins, controllers, and capabilities. |
+| Fans and temperatures | Fan RPM and PWM readings, CPU/HDD/NVMe temperatures, and guarded manual PWM control. |
+| Automatic cooling | The `ugreenctl-fand` software daemon with recovered stock curves and custom configuration. |
+| Power and wake | AC-power recovery policies, Wake-on-LAN (WOL), and RTC scheduled wake. |
+| LED control | Model-dependent on/off, color, brightness, blink, and breathing effects, plus an optional `ugreen_leds_cli` argument-compatible entry point. |
+| Disk mapping and location | Physical SATA/NVMe bay mapping and identification through LEDs where the mapping is confirmed. |
+
+Availability and validation are recorded separately for each model and feature.
+The catalog covers 25 target models; physical validation remains incomplete.
+Check compatibility and read the local state before using controls. Fan and
+AC-recovery commands use model `.so` plugins; LED/disk and WOL/RTC commands use
+their own built-in profiles.
+
+LED commands run through this repository's built-in C backend. The optional
+`ugreen_leds_cli` compatibility executable is also built here; no external LED
+command-line tool needs to be installed.
+
+For a graphical interface on fnOS, see the companion application
+[UGreen Control](https://github.com/BearHero520/UGreen-Control).
+
+## Requirements
+
+- Linux x86/x86_64 or ARM64. ARM64 does not provide x86 Super I/O port access.
+- Root or appropriate device permissions for hardware access.
+- For source builds: a C11 compiler, CMake 3.20+, and Make/Ninja. Python 3.10+ is used for packaging and related tests.
+
 See the [Linux NAS deployment guide](docs/LINUX_DEPLOYMENT.zh-CN.md) for runtime
-libraries, persistent paths, and holder lifecycle on the target systems.
+libraries, persistent paths, and services on fnOS, Debian/Ubuntu, PVE, Unraid,
+and TrueNAS SCALE. Deployment instructions do not imply physical validation on every system.
 
-ugreenctl is an open-source, plugin-based hardware-management utility for UGREEN
-NAS systems.
+## Download and quick start
 
-[中文文档](README.zh-CN.md) · [Compatibility catalog](docs/COMPATIBILITY.md) ·
-[中文兼容性目录](docs/COMPATIBILITY.zh-CN.md)
+[v0.4.0](https://github.com/BearHero520/UGREEN-NAS-Hardware/releases/tag/v0.4.0)
+provides Linux x86_64 and aarch64 archives, manifests and `SHA256SUMS`. This is a
+stable software release; the catalog covers 25 target models with model-specific
+experimental capabilities and physical validation still pending. See the [release notes](docs/RELEASE_v0.4.0.zh-CN.md).
+
+Download the archive for your architecture and compare its `sha256sum` output
+with its entry in `SHA256SUMS`. For x86_64, extract and check without installing:
+
+```sh
+tar -xzf ugreenctl-almighty-0.3.0-linux-x86_64.tar.gz
+cd ugreenctl-almighty-0.3.0-linux-x86_64
+./usr/local/bin/ugreenctl --version
+./usr/local/bin/ugreenctl --plugin-dir ./usr/local/lib/ugreenctl/models models
+./usr/local/bin/ugreenctl led list --json
+./usr/local/bin/ugreenctl network wol models
+./usr/local/bin/ugreenctl power rtc-wake models
+```
+
+For ARM64, use the `aarch64` archive and directory. Each archive contains four
+programs, ten model plugins, compatibility metadata and documentation. Keep the
+`usr/local/` layout intact; these checks do not install or start services. The
+`ugreenctl-almighty` filename prefix is retained from the existing packaging format.
 
 Verified models receive normal write support. A firmware-reversed model can
 expose only guarded writes with explicit acknowledgement while physical
@@ -32,9 +83,12 @@ not a promise that an untested firmware upgrade has the same behavior.
 | DXP4800 Plus / DXP4800 Pro (`dxp4800plus`) | `1.17.0.95` | CPU/system fan readings and PWM, AC recovery, WOL, scheduled wake | Normal hwmon fan control and AC recovery are verified. Direct fallback, WOL, and scheduled wake still need `--force --apply`. |
 | DXP4800 (`dxp4800`) | UGOS Pro `1.17.0.0095`, build `20260630.111337`, kernel `6.12.30+` | System fan, AC recovery, WOL, scheduled wake | Firmware-reversed; no physical write validation. Every write needs `--force --apply`. |
 | DXP4800S (`dxp4800s`) | UGOS Pro `1.17.0.0095`, build `20260630.111337`, kernel `6.12.30+` | `sys` fan, AC recovery, WOL, scheduled wake | Firmware-reversed; no physical write validation. PWM is limited to `40..255`; writes need `--force --apply`. |
-| DXP480T Plus (`dxp480tplus`) | UGOS Pro `1.17.0.95`, build `20260630.111337`, kernel `6.12.30+` | Fan readings, `cpu`/`all` PWM, AC recovery, WOL, scheduled wake | CPU writes have physical feedback. The corrected system-pair map, direct fallback, WOL, and scheduled wake await controlled physical validation. |
+| DXP480T Plus (`dxp480tplus`) | UGOS Pro `1.17.0.95`, build `20260630.111337`, kernel `6.12.30+` | Fan readings, `cpu`/`all` PWM, AC recovery, WOL, scheduled wake | Direct `cpu` and `all` (`sys1`/`sys2`) Super I/O upshift/downshift writes are physically validated (`--force --apply` retained). WOL and scheduled wake await controlled physical validation. |
 | DXP6800 Pro (`dxp6800pro`) | UGOS Pro `1.17.0.0095`, build `20260630.111337`, kernel `6.12.30+` | CPU/paired-system fans, AC recovery, WOL, scheduled wake | Firmware-reversed; no physical write validation. Every write needs `--force --apply`. |
-| DXP2800 / DXP8800 Plus | Upstream LED protocol records | Model detection and conditional built-in LED profiles | Fan/power plugins remain placeholders; LED writes are experimental. |
+| DXP6800 Plus (`dxp6800plus`) | UGOS Pro `1.20.0.0142` | CPU/paired-system fans, AC recovery, WOL, scheduled wake | Physical validation was reported by the user; detailed scope is unavailable. Guarded writes still require `--force --apply`; actual wake remains unverified. |
+| DXP6800 (`dxp6800`) | UGOS Pro `1.20.0.0142` | CPU/paired-system fans, AC recovery; independent built-in WOL/RTC commands | Firmware-reversed; physical validation pending. `stock-6800` adopts Pro parameters; the factory curve is unknown. Writes require `--force --apply`. |
+| DXP2800 EM26 (`dxp2800`) | UGOS Pro 1.20.0.0142, exact `EM_DXP2800_V1.0.26` | Single sys fan PWM/RPM, AC recovery, custom curves; built-in explicit WOL/RTC | Firmware-reversed, physical validation pending; PWM 40..255, `--force --apply`. [Evidence](docs/DXP2800_EM26_SUPPORT.md). |
+| DXP8800 Plus | Model records | Model detection | Fan/power plugin remains a placeholder. |
 
 Fan/power writes require exact DMI matching. LED commands use their own
 compiled profiles with exact DMI or firmware-proven ARM device-tree identity,
@@ -113,19 +167,21 @@ bypasses the match.
 | `fan set <fan-id> <pwm>` | `<pwm>` is an integer from `0` to `255`; accepted fan IDs depend on the exact model. The real write output is `<fan-id> fan PWM set to <pwm>`. |
 | `power startup get` | `on`, `off`, `restore`, or `unknown`. |
 | `power startup set <on|off|restore>` | `startup policy set to <policy>` after an applied write. `last` is accepted as an alias for `restore`. |
-| `network wol get` | `on`, `off`, or `unknown`. |
-| `network wol set <on|off>` | `Wake-on-LAN policy set to <policy>` after an applied write. |
+| `network wol models` | Independent exact-model WOL profiles and whether an explicit interface is required. |
+| `network wol get [--interface NAME]` | `on` or `off`; an unreadable or ambiguous state fails with an error. |
+| `network wol set <on|off> [--interface NAME]` | `WOL on/off; driver readback verified; shutdown wake unverified` after an applied write. |
+| `power rtc-wake models` | Independent exact-model RTC profiles. Does not consult WOL eligibility or load plugins. |
 | `power rtc-wake get` | Scheduled wake as a Unix epoch (UTC). |
-| `power rtc-wake set <positive-unix-epoch>` | `RTC wake set to <epoch>` after an applied, forced write. |
-| `power rtc-wake clear` | `RTC wake cleared` after an applied, forced write. |
+| `power rtc-wake set <positive-unix-epoch>` | `RTC alarm set: <epoch>; interface readback verified; actual power-on unverified` after an applied, forced write. |
+| `power rtc-wake clear` | `RTC alarm cleared: 0; interface readback verified; actual power-on unverified` after an applied, forced write. |
 
 `led list/status/set/on/off/identify` and `disk list/map/locate` are available
 through the built-in profiles. See [the LED command guide](docs/LED_CONTROL.zh-CN.md)
 for experimental write requirements, mapping evidence and compatibility behavior.
 
 Fan IDs are deliberately model-specific: DXP4800 Plus/Pro accepts `cpu` and
-`sys`; DXP4800, DXP4800S, and DXP6800 Pro accept `sys` (DXP6800 Pro also
-accepts `cpu`); and DXP480T Plus accepts `cpu` and `all`. Always start with
+`sys`; DXP4800 and DXP4800S accept `sys`; DXP6800, DXP6800 Plus and DXP6800 Pro
+accept `cpu` and paired `sys`; and DXP480T Plus accepts `cpu` and `all`. Always start with
 `fan status` on the exact NAS before choosing a target.
 
 ### Read, preview, then apply
@@ -148,10 +204,17 @@ sudo ugreenctl --apply fan set cpu 120
 
 # Firmware-reversed writes need the additional acknowledgement.
 sudo ugreenctl --force --apply network wol set on
-# Wake-on-LAN policy set to on
+# WOL on; driver readback verified; shutdown wake unverified
 sudo ugreenctl --force --apply power rtc-wake set 1893452400
-# RTC wake set to 1893452400
+# RTC alarm set: 1893452400; interface readback verified; actual power-on unverified
 ```
+
+WOL/RTC use independent built-in profiles. List them with `network wol models`
+and `power rtc-wake models`; a fan plugin is not required. If automatic NIC
+mapping is unconfirmed, specify the real physical Ethernet interface, for example
+`network wol get --interface enp1s0`. RTC alarms must be more than 60 seconds in
+the future; ARM alarms require minute alignment. Writes also check RTC/system
+UTC synchronisation. See the [current wake evidence](docs/ALL_MODELS_WAKE_EVIDENCE.zh-CN.md).
 
 Successful commands exit with status `0`. Invalid input, an unsupported
 feature, an unmatched model, a missing privilege, or a safety check failure
@@ -205,14 +268,19 @@ updates through `ugreenctl`. Its configuration inputs, invocation, and
 machine-readable state-file output are documented in
 [docs/FAN_CURVE.md](docs/FAN_CURVE.md).
 
+DXP6800 and DXP6800 Plus retain separate exact-model mappings and use the same
+`cpu` / paired `sys` command names. Their `stock-6800` and `stock-6800plus`
+software profiles adopt Pro parameters at the user's request; neither is a
+recovered factory curve. See [DXP6800 evidence](docs/DXP6800_SUPPORT.zh-CN.md)
+and [DXP6800 Plus evidence](docs/DXP6800_1.20_FIRMWARE_CHECK.zh-CN.md).
+
 Scheduled wake uses the firmware-derived Linux RTC path, not a BIOS or LED
-register. It is available only for WOL-mapped exact models and needs
+register. It uses a separate exact-model RTC table and needs
 `--force --apply`; see
 [docs/SCHEDULED_POWER_FIRMWARE_EVIDENCE.md](docs/SCHEDULED_POWER_FIRMWARE_EVIDENCE.md).
 
-For DXP480T Plus, the `cpu` write path has physical feedback. The corrected
-firmware-recovered `all` system-pair transaction still awaits controlled
-physical validation. Normal hwmon writes require --apply and retain exact DMI
+For DXP480T Plus, direct `cpu` and `all` (`sys1`/`sys2`) upshift and downshift
+writes have physical feedback (tested 2026-12-07). Normal hwmon writes require --apply and retain exact DMI
 matching, the vendor-driver conflict guard, the IT8613 identity check, and the
 PWM floor:
 
@@ -226,8 +294,7 @@ direct `all` writes the system pair in order `0x16`/`0x6b`, then `0x1e`/`0x7b`.
 Its three tachometers remain visible, but independent system-fan writes remain
 hidden. The direct path refuses to run while any vendor interface or `it87` owns
 the controller, checks chip identity and the process lock, and requires
-`--force --apply`; physical validation of the corrected system-pair fallback is
-still pending.
+`--force --apply` even after physical validation of both targets.
 
 ## Safety
 
@@ -246,19 +313,6 @@ active:
     sudo modprobe -r ug_it86x_sio       # DX4600 / DXP4800S / DXP4800 branch
     sudo modprobe -r ug_it86x_cpufan    # DXP4800 Plus / DXP480T / DXP6800 branch
 
-## Plugin ABI
-
-Models may export the ABI version 3 entrypoint for fan-mode control and keep
-the ABI version 2 entrypoint for compatibility:
-
-    const struct ugreenctl_plugin *ugreenctl_plugin_v3(void);
-
-    const struct ugreenctl_plugin *ugreenctl_plugin_v2(void);
-
-The ABI is declared in include/ugreenctl.h. The core prefers ABI version 3,
-falls back to ABI version 2, and discovers plugins by DMI product name or
---model.
-
 ## Maintaining compatibility
 
 The machine-readable [compatibility catalog](models/compatibility.json) is the
@@ -267,6 +321,36 @@ release-facing record for every model. Before adding a plugin, follow the
 exact DMI names, declare a support level, and record firmware evidence. Do not
 promote a profile-only plugin to read-only or supported based on a similar
 model.
+
+## Documentation
+
+- [LEDs, disk bays, and CLI compatibility](docs/LED_CONTROL.zh-CN.md): parameters, disk location, and model-specific limits.
+- [Automatic fan curves](docs/FAN_CURVE.md): `ugreenctl-fand` configuration, invocation, and status output.
+- [Persistent AC-power recovery](docs/AC_RECOVERY_PERSISTENCE.zh-CN.md): saved policies and service lifecycle behavior.
+- [Linux NAS deployment](docs/LINUX_DEPLOYMENT.zh-CN.md): runtime libraries, installation paths, and services.
+- [Experimental N76 control](docs/N76_DIRECT_CONTROL.zh-CN.md): the explicit userspace path and unverified outputs.
+- [Hardware support and evidence](docs/HARDWARE_SUPPORT.md): controller mappings, firmware evidence, and physical validation.
+- [Architecture and plugins](docs/ARCHITECTURE.md) and [reproducible builds](docs/BUILD_REPRODUCIBILITY.zh-CN.md): development and validation.
+
+## Contributing and feedback
+
+[Open an issue](https://github.com/BearHero520/UGREEN-NAS-Hardware/issues) to report
+a problem or share model-validation results. Pull requests for code and documentation
+are welcome. Include the exact model, OS/kernel and tool versions, command, and
+relevant output. Remove personal information such as serial numbers and MAC addresses from logs.
+
+## Support the author
+
+If this project helps you, a ⭐ **Star** is a lovely way to help others discover it.
+If you would like, you can also buy the author a coffee to support continued
+model adaptation, testing, and maintenance. Donations are entirely optional;
+using the project, sharing feedback, and spreading the word also mean a lot. Thank you!
+
+| Alipay | WeChat Pay |
+| --- | --- |
+| ![Optional donation via Alipay](https://raw.githubusercontent.com/BearHero520/UGREEN-NAS-Hardware/main/docs/assets/donate/alipay.jpg) | ![Optional donation via WeChat Pay](https://raw.githubusercontent.com/BearHero520/UGREEN-NAS-Hardware/main/docs/assets/donate/wechat.png) |
+
+Click an image to view it at full size.
 
 ## License, vendor firmware, and evidence
 

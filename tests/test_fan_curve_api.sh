@@ -185,3 +185,21 @@ assert_contains "$(cat "$CONFIG")" 'minimum_pwm=64'
 json=$(request /bios/fan-curve 'action=stop' POST)
 assert_contains "$json" '"ok":true'
 echo 'iDX6012 compatible preset API passed'
+
+# Regression test: an early daemon exit after >50ms (such as lock contention)
+# must fail startup instead of returning ok:true and leaving a dead PID file.
+mv "$FAND" "$TMP/fand.ok"
+cat > "$FAND" <<'EOF'
+#!/bin/sh
+sleep 0.12
+echo 'error: another ugreenctl fan curve daemon is already active' >&2
+exit 1
+EOF
+chmod +x "$FAND"
+export UGREEN_PRODUCT_NAME="DXP480T Plus"
+json=$(request /bios/fan-curve 'action=start&mode=custom&confirm=firmware-reversed' POST)
+assert_contains "$json" '"ok":false'
+assert_contains "$json" 'another ugreenctl fan curve daemon is already active'
+[[ ! -f "$TMP/run/fan-curve.pid" ]] || fail "early daemon failure left stale PID file"
+mv "$TMP/fand.ok" "$FAND"
+echo 'early daemon exit rejection passed'

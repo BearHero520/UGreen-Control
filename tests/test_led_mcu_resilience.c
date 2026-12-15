@@ -82,6 +82,7 @@ static int ack_eio_attempts;
 static int drop_writes;
 static int lag_status_reads;
 static int read_eio_attempts;
+static int read_zero_attempts;
 static int post_write_read_eio;
 static unsigned int total_writes, total_ack_reads, total_chip_reads, total_pauses, opened_mask;
 static struct ugreenctl_led_value mcu_state[10], prev_state[10];
@@ -336,6 +337,12 @@ int fake_ioctl(int fd, unsigned long request, ...)
             uint8_t id = (uint8_t)(t->command - 0x81);
             const struct ugreenctl_led_value *src = &mcu_state[id];
             if (read_eio_attempts > 0) { --read_eio_attempts; errno = EIO; return -1; }
+            if (read_zero_attempts > 0) {
+                --read_zero_attempts;
+                t->data->block[0] = 11;
+                memset(t->data->block + 1, 0, 11);
+                return 0;
+            }
             if (lag_status_reads > 0) { --lag_status_reads; src = &prev_state[id]; }
             t->data->block[0] = 11;
             encode_frame(src, t->data->block + 1);
@@ -396,7 +403,7 @@ static void reset_env(void)
     include_foreign_owner = false;
     lock_contend_attempts = chip_fail_attempts = chip_zero_attempts = 0;
     ack_busy_attempts = ack_eio_attempts = drop_writes = lag_status_reads = 0;
-    read_eio_attempts = post_write_read_eio = 0;
+    read_eio_attempts = read_zero_attempts = post_write_read_eio = 0;
     total_writes = total_ack_reads = total_chip_reads = total_pauses = opened_mask = 0;
     for (unsigned int i = 0; i < 10; ++i) {
         mcu_state[i] = (struct ugreenctl_led_value){
@@ -487,6 +494,23 @@ int main(void)
     CHECK(ugreenctl_led_apply(&s, 3, &patch, &value, error, sizeof(error)) == 0);
     CHECK(total_writes == 5);
     CHECK(value.red == 12 && value.brightness == 90 && value.mode == UGREENCTL_LED_MODE_BLINK);
+
+    /* Transient all-zero status frames during read-only polls are retried instead
+     * of accepted as a valid off/brightness=0/RGB(0,0,0) state; genuine all-zero
+     * channels still succeed after 3 consecutive confirmations. */
+    mcu_state[5] = (struct ugreenctl_led_value){
+        .mode = UGREENCTL_LED_MODE_ON, .brightness = 128, .red = 0, .green = 255, .blue = 0
+    };
+    read_zero_attempts = 2;
+    CHECK(ugreenctl_led_read(&s, 5, &value, error, sizeof(error)) == 0);
+    CHECK(value.mode == UGREENCTL_LED_MODE_ON && value.brightness == 128 &&
+          value.red == 0 && value.green == 255 && value.blue == 0);
+    memset(&mcu_state[5], 0, sizeof(mcu_state[5]));
+    CHECK(ugreenctl_led_read(&s, 5, &value, error, sizeof(error)) == 0);
+    CHECK(value.mode == UGREENCTL_LED_MODE_OFF && value.brightness == 0 && value.green == 0);
+    read_eio_attempts = 5;
+    read_zero_attempts = 1;
+    CHECK(ugreenctl_led_read(&s, 5, &value, error, sizeof(error)) == -EBADMSG);
 
     /* Persistent write failure still fails after 4 attempts. */
     total_writes = 0;

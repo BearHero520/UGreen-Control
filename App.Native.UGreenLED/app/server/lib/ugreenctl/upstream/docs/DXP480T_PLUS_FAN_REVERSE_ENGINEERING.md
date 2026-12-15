@@ -47,6 +47,16 @@ The prior fallback conflated the `cpu` and `set` DMI branches, so it wrote the
 CPU register (`0x17/0x73`) for both targets. That explains a CPU fan responding
 while both system fans remain unchanged. The corrected implementation preserves
 the stock separation: `cpu` controls the CPU output and the legacy `all` target
-replays the stock `set` transaction for the system-fan pair. Its register map is
-firmware-reversed and must retain the existing guarded ownership, lock, exact-DMI,
-minimum-PWM, and readback checks until physical validation is recorded.
+replays the stock `set` transaction for the system-fan pair. Its register map
+retains guarded ownership, lock, exact-DMI, minimum-PWM, and readback checks.
+
+## Direct Super I/O physical validation (2026-12-07)
+
+On `DXP480T Plus` (`T7313X24`, BIOS `5.26`, Linux `6.18.18.c1274-trim` with
+`it87` absent/unloaded), direct `--force --apply` writes were verified for both
+targets with tachometer RPM confirmation:
+
+- `fan set cpu 130` followed by `fan set all 130` (from `95`): read back
+  `cpu=130` (2896 RPM), `sys1=130` (4272 RPM), `sys2=130` (4411 RPM).
+- `fan set cpu 70` followed by `fan set all 70`: read back `cpu=70` (1785 RPM),
+  `sys1=70` (2393 RPM), `sys2=70` (2343 RPM).

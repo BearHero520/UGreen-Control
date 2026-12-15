@@ -89,6 +89,11 @@ vpn=64
 smart_color=100 100 100
 all_on_color=180 180 180
 brightness=40
+[night]
+mode=off
+start=22:00
+end=07:00
+brightness_percent=25
 [power26]
 color=white
 effect=steady

@@ -48,6 +48,11 @@ printf '%s\n' 'PACKAGE_NAME="it87"' 'PACKAGE_VERSION="test"' > "$USR_SRC/it87-te
 printf '%s\n' '/* fixture */' > "$USR_SRC/it87-test/it87.c"
 printf '%s\n' 'fixture-module' > "$MODULE"
 touch "$DEV/i2c-2"
+mkdir -p "$TMP/var/log" "$TMP/run"
+printf '%s\n' 'profile=custom' 'downshift_delay_seconds=240' > "$TMP/var/fan-curve.conf"
+printf '%s\n' 'status=running' 'desired_pwm=95' 'applied_pwm=95' > "$TMP/run/fan-curve.state"
+printf '%s\n' 'cpu fan PWM set to 95' > "$TMP/var/log/fan-curve.log"
+printf '%s\n' '999999' > "$TMP/run/fan-curve.pid"
 
 cat > "$BIN/lsmod" <<'EOF'
 #!/bin/bash
@@ -117,6 +122,8 @@ export DANGER_LOG
 
 COMMON_ENV=(
     "PATH=$BIN:$PATH"
+    "TRIM_PKGVAR=$TMP/var"
+    "UGREEN_RUNTIME_DIR=$TMP/run"
     "UGREEN_DIAG_SYS_ROOT=$SYS"
     "UGREEN_DIAG_PROC_ROOT=$PROC"
     "UGREEN_DIAG_DEV_ROOT=$DEV"
@@ -144,6 +151,11 @@ grep -Fq 'no_pwm_or_policy_writes=true' <<< "$REPORT"
 grep -Fq 'no_i2c_data_writes=true' <<< "$REPORT"
 grep -Fq 'direct_i2c_tools_used=false' <<< "$REPORT"
 grep -Fq $'command=power startup get\nexit_code=1\nerror: controller owner is active' <<< "$REPORT"
+grep -Fq '[fan-curve-runtime]' <<< "$REPORT"
+grep -Fq 'profile=custom' <<< "$REPORT"
+grep -Fq 'desired_pwm=95' <<< "$REPORT"
+grep -Fq 'cpu fan PWM set to 95' <<< "$REPORT"
+grep -Fq 'fan-curve.pid' <<< "$REPORT"
 [[ ! -e "$DANGER_LOG" ]] || { echo 'collector invoked a state-changing command' >&2; exit 1; }
 
 MESSAGE=$(env "${COMMON_ENV[@]}" TMPDIR="$TMP/out" TRIM_APPDEST="$ROOT/App.Native.UGreenLED/app" \

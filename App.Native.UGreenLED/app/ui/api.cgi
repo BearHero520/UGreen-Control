@@ -684,9 +684,9 @@ hardware_diagnostics_json() {
     chmod 0600 "$report_file" "$bundle_file" "$log_history_file" 2>/dev/null || true
 
     if command -v timeout >/dev/null 2>&1; then
-        timeout 60 bash "$collector" --stdout > "$report_file" 2>&1 || collector_rc=$?
+        TRIM_PKGVAR="$VAR_DIR" UGREEN_RUNTIME_DIR="$RUNTIME_DIR" timeout 60 bash "$collector" --stdout > "$report_file" 2>&1 || collector_rc=$?
     else
-        bash "$collector" --stdout > "$report_file" 2>&1 || collector_rc=$?
+        TRIM_PKGVAR="$VAR_DIR" UGREEN_RUNTIME_DIR="$RUNTIME_DIR" bash "$collector" --stdout > "$report_file" 2>&1 || collector_rc=$?
     fi
     report_size=$(wc -c < "$report_file" 2>/dev/null || echo 0)
     [[ "$report_size" =~ ^[0-9]+$ ]] || report_size=0
@@ -877,8 +877,14 @@ case "$API_PATH" in
         if [[ -f "$NET_STATUS_FILE" ]]; then
             IFS='|' read -r net nlabel nd no rx tx total updated < "$NET_STATUS_FILE"
         fi
-        printf '{"ok":true,"daemon":"%s","mode":"%s","network":"%s","network_label":"%s","net_domestic":%s,"net_overseas":%s,"net_rx_kbps":%s,"net_tx_kbps":%s,"net_total_kbps":%s,"updated_at":%s,"lab_mapping_active":%s,"led_status":"%s"}' \
-            "$d" "$mode" "$net" "$(json_str "$nlabel")" "${nd:-0}" "${no:-0}" "${rx:-0}" "${tx:-0}" "${total:-0}" "${updated:-0}" "$lab_active" "$(json_str "$st")"
+        night_mode=$(settings_get "$SETTINGS_FILE" night mode "off")
+        night_pct=$(night_mode_brightness_percent "$SETTINGS_FILE" 2>/dev/null || echo 25)
+        night_active=false
+        if declare -F night_mode_is_active >/dev/null && night_mode_is_active "$SETTINGS_FILE"; then
+            night_active=true
+        fi
+        printf '{"ok":true,"daemon":"%s","mode":"%s","night_mode":"%s","night_active":%s,"night_brightness_percent":%s,"network":"%s","network_label":"%s","net_domestic":%s,"net_overseas":%s,"net_rx_kbps":%s,"net_tx_kbps":%s,"net_total_kbps":%s,"updated_at":%s,"lab_mapping_active":%s,"led_status":"%s"}' \
+            "$d" "$mode" "$(json_str "$night_mode")" "$night_active" "${night_pct:-25}" "$net" "$(json_str "$nlabel")" "${nd:-0}" "${no:-0}" "${rx:-0}" "${tx:-0}" "${total:-0}" "${updated:-0}" "$lab_active" "$(json_str "$st")"
         ;;
     /hardware/status)
         hardware_status_json

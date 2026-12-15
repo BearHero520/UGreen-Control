@@ -15,6 +15,69 @@ default_section_color() {
     esac
 }
 
+# 夜间模式：支持立即低亮（on）或按时间段自动低亮（schedule，支持跨午夜）
+night_hhmm_to_minutes() {
+    local raw="${1:-}" h m
+    if [[ "$raw" =~ ^([0-9]{1,2}):([0-9]{2})$ ]]; then
+        h=$((10#${BASH_REMATCH[1]}))
+        m=$((10#${BASH_REMATCH[2]}))
+        if (( h >= 0 && h <= 23 && m >= 0 && m <= 59 )); then
+            printf '%s\n' $((h * 60 + m))
+            return 0
+        fi
+    fi
+    return 1
+}
+
+night_mode_brightness_percent() {
+    local settings="$1" pct
+    pct=$(settings_get "$settings" night brightness_percent "25")
+    [[ "$pct" =~ ^[0-9]+$ ]] || pct=25
+    (( pct < 5 )) && pct=5
+    (( pct > 80 )) && pct=80
+    printf '%s\n' "$pct"
+}
+
+night_mode_is_active() {
+    local settings="$1" now_hhmm="${2:-}" mode start_str end_str now_min start_min end_min
+    [[ -n "$settings" ]] || return 1
+    mode=$(settings_get "$settings" night mode "off")
+    case "$mode" in
+        on) return 0 ;;
+        schedule)
+            [[ -n "$now_hhmm" ]] || now_hhmm=$(date +%H:%M 2>/dev/null || echo "")
+            start_str=$(settings_get "$settings" night start "22:00")
+            end_str=$(settings_get "$settings" night end "07:00")
+            now_min=$(night_hhmm_to_minutes "$now_hhmm") || return 1
+            start_min=$(night_hhmm_to_minutes "$start_str") || start_min=1320
+            end_min=$(night_hhmm_to_minutes "$end_str") || end_min=420
+            if (( start_min == end_min )); then
+                return 0
+            elif (( start_min < end_min )); then
+                (( now_min >= start_min && now_min < end_min )) && return 0
+            else
+                (( now_min >= start_min || now_min < end_min )) && return 0
+            fi
+            return 1
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+apply_night_brightness_scale() {
+    local brightness="${1:-0}" settings="${2:-}" pct scaled
+    [[ "$brightness" =~ ^[0-9]+$ ]] || brightness=0
+    if (( brightness <= 0 )) || ! night_mode_is_active "$settings"; then
+        printf '%s\n' "$brightness"
+        return 0
+    fi
+    pct=$(night_mode_brightness_percent "$settings")
+    scaled=$(((brightness * pct + 50) / 100))
+    (( scaled < 1 )) && scaled=1
+    (( scaled > 255 )) && scaled=255
+    printf '%s\n' "$scaled"
+}
+
 resolve_disk_state_led_spec() {
     local state_key="$1" settings="$2" color brightness
     color=$(settings_get "$settings" disk_colors "$state_key" "$(default_section_color disk "$state_key")")
@@ -22,6 +85,7 @@ resolve_disk_state_led_spec() {
     if [[ -z "$color" || "$color" == "off" || "$brightness" == "0" ]]; then
         printf 'off|0\n'
     else
+        brightness=$(apply_night_brightness_scale "$brightness" "$settings")
         printf '%s|%s\n' "$color" "$brightness"
     fi
 }
@@ -38,6 +102,7 @@ apply_color_from_settings() {
         return 0
     fi
 
+    brightness=$(apply_night_brightness_scale "$brightness" "$settings")
     led_set_color "$led" $color "$brightness"
 }
 
@@ -63,6 +128,7 @@ apply_color_blink_from_settings() {
         led_set_off "$led"
         return
     fi
+    brightness=$(apply_night_brightness_scale "$brightness" "$settings")
     on_ms=$((period_ms / 3))
     (( on_ms < 80 )) && on_ms=80
     (( on_ms > 240 )) && on_ms=240
@@ -142,6 +208,7 @@ apply_power_smart() {
     fi
     color=$(settings_get "$settings" power smart_color "100 100 100")
     brightness=$(settings_get "$settings" power brightness "40")
+    brightness=$(apply_night_brightness_scale "$brightness" "$settings")
     led_set_color "power" $color "$brightness"
 }
 
@@ -154,6 +221,7 @@ apply_power_all_on() {
     fi
     color=$(settings_get "$settings" power all_on_color "180 180 180")
     brightness=$(settings_get "$settings" power brightness "64")
+    brightness=$(apply_night_brightness_scale "$brightness" "$settings")
     led_set_color "power" $color "$brightness"
 }
 
@@ -186,6 +254,7 @@ led_all_on_full() {
     if [[ -n "$settings" ]]; then
         color=$(settings_get "$settings" power all_on_color "200 200 200")
         brightness=$(settings_get "$settings" disk_brightness active "96")
+        brightness=$(apply_night_brightness_scale "$brightness" "$settings")
     fi
     read -r -a rgb <<< "$color"
     for s in power $(led_list_network_slots 2>/dev/null) $(led_list_disk_slots 2>/dev/null); do

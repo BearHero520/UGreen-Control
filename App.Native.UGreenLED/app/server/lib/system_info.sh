@@ -105,32 +105,103 @@ system_info_format_temperature() {
     }'
 }
 
-system_info_cpu_temperature() {
-    local input label source_name raw value
-    for input in "${SYSTEM_INFO_SYS_ROOT}"/class/hwmon/hwmon*/temp*_input; do
-        [[ -r "$input" ]] || continue
-        raw=$(<"$input")
-        [[ "$raw" =~ ^[0-9]+$ ]] || continue
-        value=$(system_info_format_temperature "$raw" 2>/dev/null || true)
-        [[ -n "$value" ]] || continue
+_system_info_read_temp_file() {
+    local input="$1" raw value
+    [[ -r "$input" ]] || return 1
+    raw=$(<"$input")
+    [[ "$raw" =~ ^[0-9]+$ ]] || return 1
+    value=$(system_info_format_temperature "$raw" 2>/dev/null || true)
+    [[ -n "$value" ]] || return 1
+    printf '%s\n' "$value"
+}
+
+_system_info_pick_cpu_hwmon_temp() {
+    local dir="$1" input label value first_val="" index
+    local -a sorted_inputs=()
+
+    # Sort temp<N>_input numerically (temp1 before temp10) so 10+ core Intel
+    # CPUs do not return an idle E-core (temp10_input) ahead of Package id 0 (temp1_input).
+    while IFS= read -r input; do
+        [[ -n "$input" ]] && sorted_inputs+=("$input")
+    done < <(
+        for input in "$dir"/temp*_input; do
+            [[ -r "$input" ]] || continue
+            index="${input##*/temp}"
+            index="${index%_input}"
+            [[ "$index" =~ ^[0-9]+$ ]] || continue
+            printf '%05d|%s\n' "$((10#$index))" "$input"
+        done | sort -t'|' -k1,1n | cut -d'|' -f2-
+    )
+
+    for input in "${sorted_inputs[@]}"; do
+        value=$(_system_info_read_temp_file "$input") || continue
+        [[ -z "$first_val" ]] && first_val="$value"
         label=""
         [[ -r "${input%_input}_label" ]] && label=$(<"${input%_input}_label")
-        source_name=""
-        [[ -r "$(dirname "$input")/name" ]] && source_name=$(<"$(dirname "$input")/name")
-        case "${source_name,,}:${label,,}" in
-            *coretemp*|*k10temp*|*zenpower*|*package*|*tctl*|*cpu*|*core\ 0*) printf '%s\n' "$value"; return ;;
+        case "${label,,}" in
+            *package*|*tctl*|*tdie*) printf '%s\n' "$value"; return 0 ;;
         esac
     done
+
+    if [[ -n "$first_val" ]]; then
+        printf '%s\n' "$first_val"
+        return 0
+    fi
+    return 1
+}
+
+system_info_cpu_temperature() {
+    local dir input label source_name value
+
+    # Pass 1: Prefer genuine x86 CPU hwmon drivers (coretemp/k8temp/k10temp/zenpower)
+    # and read Package/Tctl/temp1_input first instead of Super I/O (it8613/it87) or acpitz.
+    for dir in "${SYSTEM_INFO_SYS_ROOT}"/class/hwmon/hwmon*; do
+        [[ -d "$dir" && -r "$dir/name" ]] || continue
+        source_name=$(<"$dir/name")
+        case "${source_name,,}" in
+            coretemp|k8temp|k10temp|zenpower)
+                if value=$(_system_info_pick_cpu_hwmon_temp "$dir"); then
+                    printf '%s\n' "$value"
+                    return
+                fi
+                ;;
+        esac
+    done
+
+    # Pass 2: Intel x86_pkg_temp thermal zone matches coretemp Package id 0.
     for input in "${SYSTEM_INFO_SYS_ROOT}"/class/thermal/thermal_zone*/temp; do
         [[ -r "$input" ]] || continue
-        raw=$(<"$input")
-        [[ "$raw" =~ ^[0-9]+$ ]] || continue
-        value=$(system_info_format_temperature "$raw" 2>/dev/null || true)
-        [[ -n "$value" ]] || continue
+        label=""
+        [[ -r "${input%/temp}/type" ]] && label=$(<"${input%/temp}/type")
+        if [[ "${label,,}" == "x86_pkg_temp" ]]; then
+            if value=$(_system_info_read_temp_file "$input"); then
+                printf '%s\n' "$value"
+                return
+            fi
+        fi
+    done
+
+    # Pass 3: Fallback for non-x86/ARM boards or fixtures without hwmon driver name.
+    for dir in "${SYSTEM_INFO_SYS_ROOT}"/class/hwmon/hwmon*; do
+        [[ -d "$dir" ]] || continue
+        source_name=""
+        [[ -r "$dir/name" ]] && source_name=$(<"$dir/name")
+        for input in "$dir"/temp*_input; do
+            value=$(_system_info_read_temp_file "$input") || continue
+            label=""
+            [[ -r "${input%_input}_label" ]] && label=$(<"${input%_input}_label")
+            case "${source_name,,}:${label,,}" in
+                *package*|*tctl*|*tdie*|*cpu*|*core\ 0*) printf '%s\n' "$value"; return ;;
+            esac
+        done
+    done
+
+    for input in "${SYSTEM_INFO_SYS_ROOT}"/class/thermal/thermal_zone*/temp; do
+        value=$(_system_info_read_temp_file "$input") || continue
         label=""
         [[ -r "${input%/temp}/type" ]] && label=$(<"${input%/temp}/type")
         case "${label,,}" in
-            *x86_pkg_temp*|*package*|*cpu*) printf '%s\n' "$value"; return ;;
+            *package*|*cpu*) printf '%s\n' "$value"; return ;;
         esac
     done
     printf '\n'

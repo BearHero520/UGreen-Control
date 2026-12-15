@@ -571,28 +571,54 @@ index 206e71a..d6df284 100644
      if (result < 0) return fail(error, error_size, result, "LED controller has another driver/process owner or ownership is unreadable");
      result = session->io.lock(session->opaque);
      if (result < 0) return fail(error, error_size, result, "cannot acquire fixed LED controller lock: %s", strerror(-result));
-@@ -766,7 +1037,7 @@ int ugreenctl_led_read(struct ugreenctl_led_session *session, uint8_t id,
+@@ -760,13 +1031,21 @@ const char *ugreenctl_led_bus(const struct ugreenctl_led_session *session)
+     return session == NULL ? "" : session->bus;
+ }
+ 
++static bool frame_is_all_zero(const uint8_t frame[UGREENCTL_LED_FRAME_SIZE])
++{
++    size_t i;
++    for (i = 0; i < UGREENCTL_LED_FRAME_SIZE; ++i)
++        if (frame[i] != 0) return false;
++    return true;
++}
++
+ int ugreenctl_led_read(struct ugreenctl_led_session *session, uint8_t id,
+                       struct ugreenctl_led_value *value,
+                       char *error, size_t error_size)
  {
      uint8_t frame[UGREENCTL_LED_FRAME_SIZE];
      int result = -EBADMSG;
 -    unsigned int attempt;
-+    unsigned int attempt, max_attempts;
++    unsigned int attempt, max_attempts, zero_confirmations = 0, required_zeros;
      if (session == NULL || (!session->locked && !session->service && !session->cs201x) || value == NULL ||
          find_target(session,id) == NULL)
          return fail(error, error_size, -EINVAL, "LED target is absent from the exact model profile");
-@@ -796,8 +1067,10 @@ int ugreenctl_led_read(struct ugreenctl_led_session *session, uint8_t id,
+@@ -796,12 +1075,21 @@ int ugreenctl_led_read(struct ugreenctl_led_session *session, uint8_t id,
          return 0;
      }
      memset(value, 0, sizeof(*value));
 -    for (attempt = 0; attempt < 3; ++attempt) {
 -        session->io.pause_ms(session->opaque, attempt == 0 ? 8 : 3);
 +    max_attempts = session->io.read_status == production_read ? 6U : 3U;
++    required_zeros = session->io.read_status == production_read ? 3U : 2U;
 +    for (attempt = 0; attempt < max_attempts; ++attempt) {
 +        session->io.pause_ms(session->opaque,
 +            session->io.read_status == production_read ? (attempt == 0 ? 6U : 15U) : (attempt == 0 ? 8U : 3U));
          result = session->io.read_status(session->opaque, id, frame);
          if (result == 0) result = ugreenctl_led_decode(frame, sizeof(frame), value);
-         if (result == 0) return 0;
+-        if (result == 0) return 0;
++        if (result == 0) {
++            if (!frame_is_all_zero(frame)) return 0;
++            if (++zero_confirmations >= required_zeros) return 0;
++            result = -EBADMSG;
++            continue;
++        }
++        zero_confirmations = 0;
+         if (result == -EBUSY || result == -EACCES || result == -EPERM) break;
+     }
+     return fail(error, error_size, result, "LED %u status read/validation failed: %s", id, strerror(-result));
+ }
 @@ -846,6 +1119,23 @@ static int authorize_write(struct ugreenctl_led_session *session, char *error, s
      return 0;
  }

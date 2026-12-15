@@ -240,6 +240,15 @@ bios_fan_curve_config_path() { printf '%s\n' "${VAR_DIR:-/var/apps/App.Native.UG
 bios_fan_curve_state_path() { printf '%s\n' "${RUNTIME_DIR:-/run/App.Native.UGreenLED}/fan-curve.state"; }
 bios_fan_curve_pid_path() { printf '%s\n' "${RUNTIME_DIR:-/run/App.Native.UGreenLED}/fan-curve.pid"; }
 bios_fan_curve_log_path() { printf '%s\n' "${VAR_DIR:-/var/apps/App.Native.UGreenLED/var}/log/fan-curve.log"; }
+bios_fan_curve_lock_path() {
+    if [[ -n "${UGREENCTL_FAN_CURVE_LOCK:-}" ]]; then
+        printf '%s\n' "$UGREENCTL_FAN_CURVE_LOCK"
+    elif [[ -n "${UGREEN_RUNTIME_DIR:-${RUNTIME_DIR:-}}" && "${UGREEN_RUNTIME_DIR:-${RUNTIME_DIR:-}}" != "/run/App.Native.UGreenLED" ]]; then
+        printf '%s\n' "${UGREEN_RUNTIME_DIR:-${RUNTIME_DIR}}/ugreenctl-fand.lock"
+    else
+        printf '%s\n' "/run/ugreenctl-fand.lock"
+    fi
+}
 
 bios_fan_curve_stock_profile_for_model() {
     case "$(bios_detected_profile)" in
@@ -328,12 +337,50 @@ bios_fan_curve_stock_json() {
         "$(json_str "$profile")" "$cpu_csv" "$hdd_csv" "$ssd_csv" "$system_csv" "$cpu_pwm_csv"
 }
 
-bios_fan_curve_running() {
-    local pid_file pid
+bios_fan_curve_find_pids() {
+    local pid_file config state pid cmdline cmdline_pid args
+    local -A seen=()
     pid_file=$(bios_fan_curve_pid_path)
-    [[ -f "$pid_file" ]] || return 1
-    pid=$(cat "$pid_file" 2>/dev/null || true)
-    [[ "$pid" =~ ^[0-9]+$ ]] && bios_process_alive "$pid"
+    config=$(bios_fan_curve_config_path)
+    state=$(bios_fan_curve_state_path)
+    if [[ -f "$pid_file" ]]; then
+        pid=$(cat "$pid_file" 2>/dev/null || true)
+        if [[ "$pid" =~ ^[0-9]+$ ]] && bios_process_alive "$pid"; then
+            seen["$pid"]=1
+            printf '%s\n' "$pid"
+        fi
+    fi
+    local comm_file comm
+    for comm_file in /proc/[0-9]*/comm; do
+        [[ -r "$comm_file" ]] || continue
+        cmdline_pid=${comm_file#/proc/}
+        cmdline_pid=${cmdline_pid%%/*}
+        [[ "$cmdline_pid" =~ ^[0-9]+$ ]] || continue
+        [[ "$cmdline_pid" != "$$" && "$cmdline_pid" != "${BASHPID:-0}" ]] || continue
+        [[ -z "${seen[$cmdline_pid]:-}" ]] || continue
+        IFS= read -r comm < "$comm_file" 2>/dev/null || continue
+        [[ "$comm" == ugreenctl-fand* ]] || continue
+        cmdline="/proc/${cmdline_pid}/cmdline"
+        [[ -r "$cmdline" ]] || continue
+        args=$(tr '\0' ' ' < "$cmdline" 2>/dev/null || true)
+        [[ "$args" == *"ugreenctl-fand "* || "$args" == *"/ugreenctl-fand"* ]] || continue
+        if [[ "$args" == *"--config ${config} "* || "$args" == *"--state ${state} "* ||
+              "$args" == *"--config ${config}" || "$args" == *"--state ${state}" ]] ||
+           [[ "$config" == *"/App.Native.UGreenLED/"* && "$args" == *"App.Native.UGreenLED"* && "$args" == *"fan-curve.conf"* ]]; then
+            if bios_process_alive "$cmdline_pid"; then
+                seen["$cmdline_pid"]=1
+                printf '%s\n' "$cmdline_pid"
+            fi
+        fi
+    done
+}
+
+bios_fan_curve_running() {
+    local pid
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] && return 0
+    done < <(bios_fan_curve_find_pids)
+    return 1
 }
 
 bios_fan_curve_csv_thresholds_valid() {
@@ -418,23 +465,46 @@ bios_process_alive() {
 }
 
 bios_fan_curve_stop() {
-    local preserve_enabled="${1:-false}" pid_file pid attempt
+    local preserve_enabled="${1:-false}" pid_file lock_path pid attempt alive
+    local -a pids=()
     pid_file=$(bios_fan_curve_pid_path)
-    if [[ -f "$pid_file" ]]; then
-        pid=$(cat "$pid_file" 2>/dev/null || true)
-        if [[ "$pid" =~ ^[0-9]+$ ]] && bios_process_alive "$pid"; then
+    lock_path=$(bios_fan_curve_lock_path)
+    while IFS= read -r pid; do
+        [[ "$pid" =~ ^[0-9]+$ ]] && pids+=("$pid")
+    done < <(bios_fan_curve_find_pids)
+    if (( ${#pids[@]} > 0 )); then
+        for pid in "${pids[@]}"; do
             kill -TERM "$pid" 2>/dev/null || true
-            for ((attempt=0; attempt<100; attempt++)); do
-                bios_process_alive "$pid" || break
-                sleep 0.05
+        done
+        for ((attempt=0; attempt<100; attempt++)); do
+            alive=false
+            for pid in "${pids[@]}"; do
+                if bios_process_alive "$pid"; then
+                    alive=true
+                    break
+                fi
             done
+            $alive || break
+            sleep 0.05
+        done
+        for pid in "${pids[@]}"; do
             if bios_process_alive "$pid"; then
                 BIOS_LAST_ERROR="自动温控仍在退出，未切换风扇模式，请稍后重试"
                 return 1
             fi
-        fi
-        rm -f "$pid_file"
+        done
     fi
+    if [[ -e "$lock_path" ]] && command -v flock >/dev/null 2>&1; then
+        for ((attempt=0; attempt<20; attempt++)); do
+            if { exec 9>>"$lock_path"; } 2>/dev/null && flock -n 9 2>/dev/null; then
+                exec 9>&-
+                break
+            fi
+            exec 9>&- 2>/dev/null || true
+            sleep 0.05
+        done
+    fi
+    rm -f "$pid_file"
     [[ "$preserve_enabled" == "true" ]] || settings_set "$SETTINGS_FILE" fan_curve enabled false || return 1
     _bios_log_info "bios.fan_curve_stopped" "温控曲线守护进程已停止"
 }
@@ -476,8 +546,11 @@ bios_fan_curve_start() {
     daemon=$(bios_ugreenctl_fand_binary) || { BIOS_LAST_ERROR="未找到内置温控守护程序"; return 1; }
     plugins=$(bios_ugreenctl_plugin_dir) || { BIOS_LAST_ERROR="未找到内置机型插件"; return 1; }
     config=$(bios_fan_curve_config_path); state=$(bios_fan_curve_state_path); pid=$(bios_fan_curve_pid_path); log=$(bios_fan_curve_log_path)
-    mkdir -p "$(dirname "$config")" "$(dirname "$state")" "$(dirname "$log")" || { BIOS_LAST_ERROR="无法创建温控运行目录"; return 1; }
+    local lock_path child_pid attempt log_error=""
+    lock_path=$(bios_fan_curve_lock_path)
+    mkdir -p "$(dirname "$config")" "$(dirname "$state")" "$(dirname "$log")" "$(dirname "$lock_path")" || { BIOS_LAST_ERROR="无法创建温控运行目录"; return 1; }
     bios_fan_curve_stop true || return 1
+    rm -f "$state" 2>/dev/null || true
     umask 077
     cat > "${config}.tmp" <<EOF
 profile=${profile}
@@ -493,12 +566,32 @@ ssd=${ssd}
 pwm=${pwm}
 EOF
     mv "${config}.tmp" "$config" || { BIOS_LAST_ERROR="无法保存温控曲线配置"; return 1; }
+    local log_start_line=0
+    if [[ -r "$log" ]]; then
+        log_start_line=$(wc -l < "$log" 2>/dev/null || echo 0)
+        [[ "$log_start_line" =~ ^[0-9]+$ ]] || log_start_line=0
+    fi
     command=("$daemon" --config "$config" --state "$state" --ugreenctl "$binary" --plugin-dir "$plugins")
-    nohup "${command[@]}" 8>&- < /dev/null >> "$log" 2>&1 &
-    echo $! > "$pid"
-    sleep 0.05
-    if ! bios_fan_curve_running; then
-        BIOS_LAST_ERROR="温控守护程序未能启动，请查看 fan-curve.log"
+    UGREENCTL_FAN_CURVE_LOCK="$lock_path" nohup "${command[@]}" 8>&- 9>&- < /dev/null >> "$log" 2>&1 &
+    child_pid=$!
+    echo "$child_pid" > "$pid"
+    for ((attempt = 0; attempt < 20; attempt++)); do
+        if ! bios_process_alive "$child_pid"; then
+            break
+        fi
+        [[ -s "$state" ]] && break
+        sleep 0.05
+    done
+    if ! bios_process_alive "$child_pid"; then
+        rm -f "$pid"
+        if [[ -r "$log" ]]; then
+            log_error=$(tail -n "+$((log_start_line + 1))" "$log" 2>/dev/null | grep -E '^error:' | tail -n 1 | sed 's/^error:[[:space:]]*//' || true)
+        fi
+        if [[ -n "$log_error" ]]; then
+            BIOS_LAST_ERROR="温控守护程序未能启动（${log_error}）"
+        else
+            BIOS_LAST_ERROR="温控守护程序未能启动，请查看 fan-curve.log"
+        fi
         settings_set "$SETTINGS_FILE" fan_curve enabled false
         return 1
     fi

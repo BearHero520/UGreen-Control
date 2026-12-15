@@ -73,23 +73,68 @@ type TooltipParam = {
 };
 
 const curves: Array<{ key: CurveKey; label: string; color: string }> = [
-  { key: "cpu", label: "CPU", color: "#1677ff" },
-  { key: "hdd", label: "HDD", color: "#e89124" },
-  { key: "ssd", label: "NVMe", color: "#1b9c68" },
+  { key: "cpu", label: "CPU", color: "#409EFF" },
+  { key: "hdd", label: "HDD", color: "#E6A23C" },
+  { key: "ssd", label: "NVMe", color: "#67C23A" },
 ];
 
 const telemetryCurves: TelemetryCurve[] = [
-  { key: "cpu", label: "CPU", color: "#1677ff", axis: "temperature" },
-  { key: "hdd", label: "HDD", color: "#e89124", axis: "temperature" },
-  { key: "ssd", label: "NVMe", color: "#1b9c68", axis: "temperature" },
-  { key: "cpuRpm", label: "CPU 风扇", color: "#7357d8", axis: "rpm" },
-  { key: "sysRpm", label: "系统风扇", color: "#0f8f9a", axis: "rpm" },
-  { key: "sys2Rpm", label: "系统风扇 2", color: "#c25d8a", axis: "rpm" },
+  { key: "cpu", label: "CPU", color: "#409EFF", axis: "temperature" },
+  { key: "hdd", label: "HDD", color: "#E6A23C", axis: "temperature" },
+  { key: "ssd", label: "NVMe", color: "#67C23A", axis: "temperature" },
+  { key: "cpuRpm", label: "CPU 风扇", color: "#A78BFA", axis: "rpm" },
+  { key: "sysRpm", label: "系统风扇", color: "#22D3EE", axis: "rpm" },
+  { key: "sys2Rpm", label: "系统风扇 2", color: "#F56C6C", axis: "rpm" },
 ];
 
-const axisLineColor = "rgba(88, 103, 122, 0.22)";
-const gridLineColor = "rgba(88, 103, 122, 0.10)";
-const axisTextColor = "#7b8a9c";
+type ChartPalette = {
+  axisLine: string;
+  gridLine: string;
+  axisText: string;
+  legendText: string;
+  pointFill: string;
+  tooltipBg: string;
+  tooltipBorder: string;
+  tooltipText: string;
+};
+
+function getChartPalette(isLight: boolean): ChartPalette {
+  return isLight
+    ? {
+        axisLine: "rgba(64, 118, 190, 0.28)",
+        gridLine: "rgba(64, 118, 190, 0.12)",
+        axisText: "#5a6c85",
+        legendText: "#3a4c66",
+        pointFill: "#ffffff",
+        tooltipBg: "rgba(255, 255, 255, 0.96)",
+        tooltipBorder: "rgba(64, 158, 255, 0.35)",
+        tooltipText: "#1d2a3d",
+      }
+    : {
+        axisLine: "rgba(140, 174, 218, 0.25)",
+        gridLine: "rgba(140, 174, 218, 0.11)",
+        axisText: "#8fa3bf",
+        legendText: "#b8c7dc",
+        pointFill: "#121926",
+        tooltipBg: "rgba(16, 23, 36, 0.95)",
+        tooltipBorder: "rgba(64, 158, 255, 0.35)",
+        tooltipText: "#eef5ff",
+      };
+}
+
+function useLightTheme() {
+  const [isLight, setIsLight] = useState(
+    () => typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "light",
+  );
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const sync = () => setIsLight(document.documentElement.getAttribute("data-theme") === "light");
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  return isLight;
+}
 
 function clamp(value: number, lower: number, upper: number) {
   return Math.max(lower, Math.min(upper, value));
@@ -172,9 +217,12 @@ function curveSeries(
   draft: FanCurveDraft,
   minPwm: number,
   maxPwm: number,
+  palette: ChartPalette,
+  allFlash = false,
 ): LineSeriesOption[] {
   const values = curveValues(draft, minPwm, maxPwm);
-  return curves.map((curve) => ({
+  const activeCurves = allFlash ? curves.filter((c) => c.key !== "hdd") : curves;
+  return activeCurves.map((curve) => ({
     id: `curve-${curve.key}`,
     name: curve.label,
     type: "line",
@@ -188,7 +236,7 @@ function curveSeries(
     showSymbol: true,
     lineStyle: { width: 2.4, color: curve.color },
     itemStyle: {
-      color: "#ffffff",
+      color: palette.pointFill,
       borderColor: curve.color,
       borderWidth: 2,
     },
@@ -203,28 +251,32 @@ function curveSeries(
 function curveOption(
   draft: FanCurveDraft,
   minPwm: number,
-  maxTemperature = 125,
+  maxTemperature = 120,
   maxPwm = 255,
+  isLight = false,
+  allFlash = false,
 ): EChartsOption {
+  const palette = getChartPalette(isLight);
   return {
     animation: false,
     aria: { enabled: true },
-    grid: { top: 20, right: 22, bottom: 52, left: 48, containLabel: false },
+    grid: { top: 22, right: 24, bottom: 68, left: 52, containLabel: false },
     legend: {
-      bottom: 5,
+      bottom: 4,
       icon: "circle",
       itemWidth: 9,
       itemHeight: 9,
       itemGap: 18,
-      textStyle: { color: "#5f6f86", fontSize: 10, fontWeight: 700 },
+      textStyle: { color: palette.legendText, fontSize: 11, fontWeight: 600 },
     },
     tooltip: {
       trigger: "item",
       confine: true,
-      backgroundColor: "rgba(23, 32, 51, 0.94)",
-      borderWidth: 0,
+      backgroundColor: palette.tooltipBg,
+      borderColor: palette.tooltipBorder,
+      borderWidth: 1,
       padding: [9, 11],
-      textStyle: { color: "#ffffff", fontSize: 11 },
+      textStyle: { color: palette.tooltipText, fontSize: 11 },
       formatter: (input: unknown) => {
         const item = tooltipParams(input)[0];
         return `${item?.marker || ""}${item?.seriesName || ""}<br/>${Math.round(
@@ -238,25 +290,25 @@ function curveOption(
       max: maxTemperature,
       name: "温度 °C",
       nameLocation: "middle",
-      nameGap: 27,
-      nameTextStyle: { color: axisTextColor, fontSize: 10, fontWeight: 700 },
-      axisLine: { lineStyle: { color: axisLineColor } },
+      nameGap: 24,
+      nameTextStyle: { color: palette.axisText, fontSize: 10, fontWeight: 700 },
+      axisLine: { lineStyle: { color: palette.axisLine } },
       axisTick: { show: false },
-      axisLabel: { color: axisTextColor, fontSize: 9 },
-      splitLine: { lineStyle: { color: gridLineColor } },
+      axisLabel: { color: palette.axisText, fontSize: 9 },
+      splitLine: { lineStyle: { color: palette.gridLine } },
     },
     yAxis: {
       type: "value",
       min: minPwm,
       max: maxPwm,
       name: "PWM",
-      nameTextStyle: { color: axisTextColor, fontSize: 10, fontWeight: 700 },
-      axisLine: { show: true, lineStyle: { color: axisLineColor } },
+      nameTextStyle: { color: palette.axisText, fontSize: 10, fontWeight: 700 },
+      axisLine: { show: true, lineStyle: { color: palette.axisLine } },
       axisTick: { show: false },
-      axisLabel: { color: axisTextColor, fontSize: 9 },
-      splitLine: { lineStyle: { color: gridLineColor } },
+      axisLabel: { color: palette.axisText, fontSize: 9 },
+      splitLine: { lineStyle: { color: palette.gridLine } },
     },
-    series: curveSeries(draft, minPwm, maxPwm),
+    series: curveSeries(draft, minPwm, maxPwm, palette, allFlash),
   };
 }
 
@@ -311,16 +363,19 @@ export function FanCurveEditor({
   minPwm,
   maxPwm = 255,
   disabled,
+  allFlash = false,
   onChange,
 }: {
   draft: FanCurveDraft;
   minPwm: number;
   maxPwm?: number;
   disabled: boolean;
+  allFlash?: boolean;
   onChange: (next: FanCurveDraft) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useEChart(containerRef);
+  const isLight = useLightTheme();
   const draftRef = useRef(draft);
   const pendingDraftRef = useRef(draft);
   const changeRef = useRef(onChange);
@@ -348,11 +403,13 @@ export function FanCurveEditor({
     if (!chart) return;
     draftRef.current = draft;
     pendingDraftRef.current = draft;
-    chart.setOption(curveOption(draft, minPwm, 125, maxPwm), true);
+    const palette = getChartPalette(isLight);
+    chart.setOption(curveOption(draft, minPwm, 120, maxPwm, isLight, allFlash), true);
 
     const frame = window.requestAnimationFrame(() => {
       const values = curveValues(draft, minPwm, maxPwm);
-      const graphics = curves.flatMap((curve) =>
+      const activeCurves = allFlash ? curves.filter((c) => c.key !== "hdd") : curves;
+      const graphics = activeCurves.flatMap((curve) =>
         values[curve.key].map((temperature, pointIndex) => {
           const pixel = chart.convertToPixel(
             { xAxisIndex: 0, yAxisIndex: 0 },
@@ -375,7 +432,7 @@ export function FanCurveEditor({
             );
             pendingDraftRef.current = next.draft;
             chart.setOption(
-              { series: curveSeries(next.draft, minPwm, maxPwm) },
+              { series: curveSeries(next.draft, minPwm, maxPwm, palette, allFlash) },
               { replaceMerge: ["series"], lazyUpdate: true },
             );
             setReadout(
@@ -407,7 +464,7 @@ export function FanCurveEditor({
       chart.setOption({ graphic: graphics });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [chartRef, disabled, draft, minPwm, maxPwm]);
+  }, [allFlash, chartRef, disabled, draft, isLight, minPwm, maxPwm]);
 
   return (
     <section className="fan-curve-graph" aria-label="温度 PWM 曲线编辑器">
@@ -443,9 +500,10 @@ function sameNumbers(left: number[], right: number[]) {
   );
 }
 
-export function StockFanCurve({ stock }: { stock: StockFanCurveData | null }) {
+export function StockFanCurve({ stock, allFlash = false }: { stock: StockFanCurveData | null; allFlash?: boolean }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useEChart(containerRef, Boolean(stock?.available && stock.format !== "eight-point"));
+  const isLight = useLightTheme();
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -467,13 +525,17 @@ export function StockFanCurve({ stock }: { stock: StockFanCurveData | null }) {
         color: "#1677ff",
         pwm: systemPwm,
       },
-      {
-        id: "stock-hdd-system",
-        label: "HDD → 系统 PWM",
-        thresholds: stock.hdd,
-        color: "#e89124",
-        pwm: systemPwm,
-      },
+      ...(allFlash
+        ? []
+        : [
+            {
+              id: "stock-hdd-system",
+              label: "HDD → 系统 PWM",
+              thresholds: stock.hdd,
+              color: "#e89124",
+              pwm: systemPwm,
+            },
+          ]),
       {
         id: "stock-ssd-system",
         label: "NVMe → 系统 PWM",
@@ -534,9 +596,11 @@ export function StockFanCurve({ stock }: { stock: StockFanCurveData | null }) {
       },
       40,
       maxTemperature,
+      255,
+      isLight,
     );
     chart.setOption({ ...option, series }, true);
-  }, [chartRef, stock]);
+  }, [allFlash, chartRef, isLight, stock]);
 
   const proCompatible = ["stock-6800", "stock-6800plus"].includes(String(stock?.profile));
   if (!stock?.available)
@@ -647,9 +711,14 @@ function normalizeTelemetrySamples(
 function telemetryOption(
   samples: TelemetrySample[],
   range: TelemetryRange,
+  isLight = false,
+  allFlash = false,
 ): EChartsOption {
-  const visibleCurves = telemetryCurves.filter((curve) =>
-    samples.some((sample) => sampleValue(sample[curve.key]) !== null),
+  const palette = getChartPalette(isLight);
+  const visibleCurves = telemetryCurves.filter(
+    (curve) =>
+      (!allFlash || curve.key !== "hdd") &&
+      samples.some((sample) => sampleValue(sample[curve.key]) !== null),
   );
   const rpmValues = samples.flatMap((sample) =>
     ["cpuRpm", "sysRpm", "sys2Rpm"]
@@ -670,19 +739,20 @@ function telemetryOption(
       itemWidth: 9,
       itemHeight: 9,
       itemGap: 15,
-      textStyle: { color: "#5f6f86", fontSize: 10, fontWeight: 700 },
+      textStyle: { color: palette.legendText, fontSize: 11, fontWeight: 600 },
     },
     tooltip: {
       trigger: "axis",
       confine: true,
       axisPointer: {
         type: "cross",
-        label: { backgroundColor: "rgba(23, 32, 51, 0.90)" },
+        label: { backgroundColor: palette.tooltipBg, color: palette.tooltipText },
       },
-      backgroundColor: "rgba(23, 32, 51, 0.94)",
-      borderWidth: 0,
+      backgroundColor: palette.tooltipBg,
+      borderColor: palette.tooltipBorder,
+      borderWidth: 1,
       padding: [9, 11],
-      textStyle: { color: "#ffffff", fontSize: 11 },
+      textStyle: { color: palette.tooltipText, fontSize: 11 },
       formatter: (input: unknown) => {
         const items = tooltipParams(input);
         const timestamp = Number(items[0]?.axisValue || 0) / 1000;
@@ -705,10 +775,10 @@ function telemetryOption(
       min: samples.length ? samples[0].at * 1000 : undefined,
       max: samples.length ? samples[samples.length - 1].at * 1000 : undefined,
       boundaryGap: [0, 0],
-      axisLine: { lineStyle: { color: axisLineColor } },
+      axisLine: { lineStyle: { color: palette.axisLine } },
       axisTick: { show: false },
       axisLabel: {
-        color: axisTextColor,
+        color: palette.axisText,
         fontSize: 9,
         hideOverlap: true,
         formatter: (value: number) => timeLabel(value / 1000, range),
@@ -721,21 +791,21 @@ function telemetryOption(
         min: 20,
         max: 100,
         name: "温度 °C",
-        nameTextStyle: { color: axisTextColor, fontSize: 10, fontWeight: 700 },
-        axisLine: { show: true, lineStyle: { color: axisLineColor } },
+        nameTextStyle: { color: palette.axisText, fontSize: 10, fontWeight: 700 },
+        axisLine: { show: true, lineStyle: { color: palette.axisLine } },
         axisTick: { show: false },
-        axisLabel: { color: axisTextColor, fontSize: 9 },
-        splitLine: { lineStyle: { color: gridLineColor } },
+        axisLabel: { color: palette.axisText, fontSize: 9 },
+        splitLine: { lineStyle: { color: palette.gridLine } },
       },
       {
         type: "value",
         min: 0,
         max: rpmMaximum,
         name: "转速 RPM",
-        nameTextStyle: { color: axisTextColor, fontSize: 10, fontWeight: 700 },
-        axisLine: { show: true, lineStyle: { color: axisLineColor } },
+        nameTextStyle: { color: palette.axisText, fontSize: 10, fontWeight: 700 },
+        axisLine: { show: true, lineStyle: { color: palette.axisLine } },
         axisTick: { show: false },
-        axisLabel: { color: axisTextColor, fontSize: 9 },
+        axisLabel: { color: palette.axisText, fontSize: 9 },
         splitLine: { show: false },
       },
     ],
@@ -769,9 +839,10 @@ function telemetryOption(
   };
 }
 
-export function FanTelemetryChart({ hidden }: { hidden: boolean }) {
+export function FanTelemetryChart({ hidden, allFlash = false }: { hidden: boolean; allFlash?: boolean }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useEChart(containerRef);
+  const isLight = useLightTheme();
   const [range, setRange] = useState<TelemetryRange>("1m");
   const [samples, setSamples] = useState<TelemetrySample[]>([]);
   const [sampleInterval, setSampleInterval] = useState(10);
@@ -832,8 +903,8 @@ export function FanTelemetryChart({ hidden }: { hidden: boolean }) {
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.setOption(telemetryOption(samples, range), true);
-  }, [chartRef, range, samples]);
+    chart.setOption(telemetryOption(samples, range, isLight, allFlash), true);
+  }, [allFlash, chartRef, isLight, range, samples]);
 
   const intervalLabel =
     sampleInterval === 1
