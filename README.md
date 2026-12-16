@@ -4,7 +4,7 @@
 
 # UGREEN工具箱 (UGreen Control)
 
-**专为飞牛 fnOS 打造的绿联 NAS 实体机交互式灯光、硬件监控与 BIOS 温控管理工具**
+**专为绿联 NAS 刷飞牛 fnOS 打造的硬件工具箱 —— 告别刷机后「前面板一直跑马灯」、灯光失控与硬件控制缺失**
 
 [![Version](https://img.shields.io/badge/Version-v4.0.0-409EFF?style=flat-square)](https://github.com/BearHero520/LLLED_FPK/releases)
 [![fnOS](https://img.shields.io/badge/fnOS-%E2%89%A5%200.9.27-10B981?style=flat-square)](https://www.fnnas.com/)
@@ -12,15 +12,27 @@
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-F59E0B?style=flat-square)](LICENSE)
 [![QQ群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-1108837172-12B7F5?style=flat-square)](#support)
 
-[核心功能](#features) · [界面预览](#screenshots) · [支持机型](#models) · [下载安装](#install) · [使用指南](#guide) · [更新日志](#changelog) · [赞助支持](#sponsor)
+[项目初衷](#why) · [核心功能](#features) · [界面预览](#screenshots) · [支持机型](#models) · [下载安装](#install) · [使用指南](#guide) · [更新日志](#changelog) · [赞助支持](#sponsor)
 
 </div>
 
-> **多平台适配说明**：群晖 / TrueNAS 实验适配正在本仓库 `synology-truenas` 分支的 [linux/](linux/README.md) 中开发，提供群晖原生 SPK 和 TrueNAS Custom App 部署入口（尚未完成 NAS 实机验证）。
+<a id="why"></a>
+
+> [!IMPORTANT]
+> **为什么会有 UGREEN工具箱？**
+>
+> 绿联 NAS 刷入飞牛 fnOS 系统后，由于不再运行原厂 UGOS 的硬件控制服务，常常会遇到这些典型困扰：
+> - **前面板指示灯一直“跑马灯”**：开机后电源灯、网络灯、硬盘灯持续循环闪烁停不下来，既无法反映真实的硬盘读写、休眠或网络状态，夜间放在卧室/客厅也非常刺眼；
+> - **指示灯失控与盘位错乱**：无法关闭灯光或调节亮度，多盘位机型盘位灯与实际硬盘对应不上；
+> - **原厂硬件管理能力缺失**：刷机后失去风扇自动温控调速、来电自启、网络唤醒（WOL）与 RTC 定时开关机等实用功能。
+>
+> **本项目正是为了解决绿联 NAS 刷飞牛系统后出现“跑马灯”等场景而诞生的。** 安装后即可接管前面板灯控彻底消除跑马灯，并持续演进至 **v4.0.0**，整合了**实体机前面板数字孪生、智能状态灯效与夜间护眼、BIOS 风扇温控曲线及电源唤醒管理**等一站式能力。
 
 <p align="center">
   <img src="docs/assets/screenshots/v4-overview-dark.png" alt="UGREEN工具箱 v4.0.0 实体机概览（暗色主题）" width="100%" />
 </p>
+
+> **多平台适配说明**：群晖 / TrueNAS 实验适配正在本仓库 `synology-truenas` 分支的 [linux/](linux/README.md) 中开发，提供群晖原生 SPK 和 TrueNAS Custom App 部署入口（尚未完成 NAS 实机验证）。
 
 ---
 
