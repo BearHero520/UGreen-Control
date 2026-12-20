@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
@@ -87,7 +88,7 @@ def add_directory(archive: tarfile.TarFile, arcname: str, *, epoch: int) -> None
 def is_executable(relative: Path, *, command_tree: bool) -> bool:
     if command_tree:
         return True
-    return relative.suffix.lower() in {".cgi", ".sh"} or relative.as_posix() in {
+    return relative.suffix.lower() in {".cgi", ".py", ".sh"} or relative.as_posix() in {
         "server/bin/ugreen_leds_cli",
         "server/bin/ugreen_leds_cli.compat",
         "server/bin/ugreenctl",
@@ -138,7 +139,7 @@ def add_tree(
         if path.is_dir():
             add_directory(archive, arcname, epoch=epoch)
             continue
-        mode = 0o711 if is_executable(relative, command_tree=command_tree) else 0o600
+        mode = 0o755 if is_executable(relative, command_tree=command_tree) else 0o644
         add_bytes(archive, arcname, normalized_bytes(path), mode=mode, epoch=epoch)
 
 
@@ -180,6 +181,13 @@ def validate_project() -> None:
         PROJECT / "app" / "server" / "lib" / "ugreenctl" / "release-manifest.json",
         PROJECT / "app" / "server" / "fan_telemetry_daemon.sh",
         PROJECT / "app" / "server" / "nas_hardware_collect.sh",
+        PROJECT / "app" / "server" / "priv_helper.py",
+        PROJECT / "app" / "server" / "priv_helper.sh",
+        PROJECT / "app" / "server" / "priv_client.py",
+        PROJECT / "app" / "server" / "priv_action.sh",
+        PROJECT / "app" / "server" / "web_server.py",
+        PROJECT / "app" / "server" / "web_server.sh",
+        PROJECT / "app" / "server" / "lib" / "priv_drop.sh",
         PROJECT / "app" / "server" / "lib" / "logging.sh",
         PROJECT / "app" / "server" / "lib" / "fan_telemetry.sh",
         PROJECT / "app" / "server" / "lib" / "ugreenctl" / "models" / "dx4600.so",
@@ -241,26 +249,55 @@ def validate_project() -> None:
         raise SystemExit("内置 ugreen_leds_cli SHA256 不匹配")
 
 
-def verify_package(package: Path, *, expected_checksum: str, expected_version: str) -> None:
+def verify_package(
+    package: Path,
+    *,
+    expected_checksum: str | None,
+    expected_version: str,
+    require_signature: bool = False,
+) -> None:
     with tarfile.open(package, "r:gz") as outer:
         names = set(outer.getnames())
+        normalized_names = {name.lstrip("./").rstrip("/") for name in names}
         required = {"app.tgz", "manifest", "LICENSE", "cmd", "config", "ICON.PNG", "ICON_256.PNG"}
-        if not required.issubset(names):
+        if not required.issubset(normalized_names):
             raise SystemExit("FPK 外层结构校验失败")
-        app_member = outer.extractfile("app.tgz")
-        manifest_member = outer.extractfile("manifest")
-        if app_member is None or manifest_member is None:
-            raise SystemExit("FPK 缺少 app.tgz 或 manifest")
-        app_data = app_member.read()
-        manifest_data = manifest_member.read()
-        if hashlib.md5(app_data).hexdigest() != expected_checksum:
+
+        def extract_outer(target_name: str) -> bytes:
+            for member_name in (target_name, f"./{target_name}"):
+                if member_name in names:
+                    member = outer.extractfile(member_name)
+                    if member is not None:
+                        return member.read()
+            raise SystemExit(f"FPK 缺少 {target_name}")
+
+        app_data = extract_outer("app.tgz")
+        manifest_data = extract_outer("manifest")
+        actual_checksum = hashlib.md5(app_data).hexdigest()
+        if expected_checksum is not None and actual_checksum != expected_checksum:
             raise SystemExit("FPK app.tgz 校验值不一致")
-        if f"checksum              = {expected_checksum}".encode() not in manifest_data:
+        checksum_match = re.search(rb"(?m)^checksum\s*=\s*([0-9a-fA-F]{32})\s*$", manifest_data)
+        if not checksum_match or checksum_match.group(1).decode("ascii").lower() != actual_checksum:
             raise SystemExit("FPK manifest checksum 不一致")
         if read_version(manifest_data) != expected_version:
             raise SystemExit("FPK manifest version 不一致")
+
+        if require_signature:
+            for sig_file in ("META-INF/signature.json", "META-INF/checksums.json", "META-INF/developer.crt"):
+                if sig_file not in normalized_names:
+                    raise SystemExit(f"FPK 缺少开发者签名文件：{sig_file}")
+            sig_payload = json.loads(extract_outer("META-INF/signature.json").decode("utf-8"))
+            if not isinstance(sig_payload, dict) or not sig_payload:
+                raise SystemExit("FPK META-INF/signature.json 内容无效")
+            checksums_payload = json.loads(extract_outer("META-INF/checksums.json").decode("utf-8"))
+            if not isinstance(checksums_payload, dict) or not checksums_payload:
+                raise SystemExit("FPK META-INF/checksums.json 内容无效")
+            cert_text = extract_outer("META-INF/developer.crt").decode("utf-8", errors="replace")
+            if "BEGIN CERTIFICATE" not in cert_text:
+                raise SystemExit("FPK META-INF/developer.crt 证书格式无效")
+
         with tarfile.open(fileobj=io.BytesIO(app_data), mode="r:gz") as app_archive:
-            app_names = set(app_archive.getnames())
+            app_names = {name.lstrip("./").rstrip("/") for name in app_archive.getnames()}
             if not {
                 "server",
                 "ui",
@@ -273,6 +310,13 @@ def verify_package(package: Path, *, expected_checksum: str, expected_version: s
         "server/bin/ugreenctl-ledd",
                 "server/fan_telemetry_daemon.sh",
                 "server/nas_hardware_collect.sh",
+                "server/priv_helper.py",
+                "server/priv_helper.sh",
+                "server/priv_client.py",
+                "server/priv_action.sh",
+                "server/web_server.py",
+                "server/web_server.sh",
+                "server/lib/priv_drop.sh",
                 "server/lib/logging.sh",
                 "server/lib/fan_telemetry.sh",
                 "server/lib/ugreenctl/models/dx4600.so",
@@ -292,9 +336,102 @@ def verify_package(package: Path, *, expected_checksum: str, expected_version: s
                 "server/vendor/UGREEN-NAS-Hardware/LICENSE",
             }.issubset(app_names):
                 raise SystemExit("FPK app.tgz 结构校验失败")
+            if "server/http_api.sh" in app_names:
+                raise SystemExit("FPK app.tgz 不应包含已废弃的 server/http_api.sh")
 
 
-def build(output_dir: Path, expected_version: str | None) -> list[Path]:
+def stage_project_for_fnpack(stage_root: Path) -> Path:
+    stage = stage_root / APP_NAME
+    stage.mkdir(parents=True, exist_ok=True)
+    for name in ("manifest", "LICENSE", "ICON.PNG", "ICON_256.PNG"):
+        src = PROJECT / name
+        dst = stage / name
+        dst.write_bytes(normalized_bytes(src))
+        if os.name != "nt":
+            os.chmod(dst, 0o644)
+
+    for sub, command_tree in (("cmd", True), ("config", False)):
+        sub_src = PROJECT / sub
+        for path in sorted(sub_src.rglob("*"), key=lambda item: item.as_posix()):
+            relative = path.relative_to(sub_src)
+            if ".git" in relative.parts:
+                continue
+            if path.is_symlink():
+                raise SystemExit(f"暂不支持符号链接：{path}")
+            dst = stage / sub / relative
+            if path.is_dir():
+                dst.mkdir(parents=True, exist_ok=True)
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(normalized_bytes(path))
+            if os.name != "nt":
+                os.chmod(dst, 0o755 if is_executable(relative, command_tree=command_tree) else 0o644)
+
+    app_src = PROJECT / "app"
+    for path in sorted(app_src.rglob("*"), key=lambda item: item.as_posix()):
+        relative = path.relative_to(app_src)
+        if ".git" in relative.parts or should_exclude_app_path(relative):
+            continue
+        if path.is_symlink():
+            raise SystemExit(f"暂不支持符号链接：{path}")
+        dst = stage / "app" / relative
+        if path.is_dir():
+            dst.mkdir(parents=True, exist_ok=True)
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(normalized_bytes(path))
+        if os.name != "nt":
+            os.chmod(dst, 0o755 if is_executable(relative, command_tree=False) else 0o644)
+
+    if (ROOT / "README.md").is_file():
+        readme_dst = stage / "app" / "README.md"
+        readme_dst.write_bytes(normalized_bytes(ROOT / "README.md"))
+        if os.name != "nt":
+            os.chmod(readme_dst, 0o644)
+    return stage
+
+
+def build_with_fnpack(
+    stage_dir: Path,
+    work_out_dir: Path,
+    *,
+    fnpack_bin: str | None,
+    key_path: Path | None,
+    cert_path: Path | None,
+) -> Path:
+    resolved_fnpack = fnpack_bin or os.environ.get("FNOS_FNPACK") or shutil.which("fnpack")
+    if not resolved_fnpack:
+        raise SystemExit("启用 --sign 需要官方 fnpack (>= 1.3.4)，请先安装或通过 --fnpack 指定路径")
+    cmd = [resolved_fnpack, "build", "-d", str(stage_dir)]
+    if key_path is not None:
+        cmd.extend(["--key", str(key_path)])
+    if cert_path is not None:
+        cmd.extend(["--cert", str(cert_path)])
+    work_out_dir.mkdir(parents=True, exist_ok=True)
+    completed = subprocess.run(cmd, cwd=str(work_out_dir), capture_output=True, text=True, check=False)
+    combined = "\n".join(part for part in (completed.stdout, completed.stderr) if part).strip()
+    if completed.returncode != 0 or "Packing failed" in combined:
+        hint = ""
+        if "Access is denied" in combined and "sync " in combined:
+            hint = "\n提示：Windows 版 fnpack 1.3.3 存在文件 sync 句柄已知缺陷，请升级到 fnpack 1.3.4+ 或在 Linux/fnOS 环境执行签名打包。"
+        raise SystemExit(f"fnpack 签名打包失败 (rc={completed.returncode})：\n{combined}{hint}")
+    built = sorted(work_out_dir.glob("*.fpk"))
+    if not built:
+        built = sorted(stage_dir.glob("*.fpk"))
+    if not built:
+        raise SystemExit(f"fnpack 未生成 .fpk 文件：\n{combined}")
+    return built[0]
+
+
+def build(
+    output_dir: Path,
+    expected_version: str | None,
+    *,
+    sign: bool = False,
+    fnpack_bin: str | None = None,
+    key_path: Path | None = None,
+    cert_path: Path | None = None,
+) -> list[Path]:
     validate_project()
     epoch = source_epoch()
     source_manifest = normalized_bytes(PROJECT / "manifest")
@@ -302,34 +439,60 @@ def build(output_dir: Path, expected_version: str | None) -> list[Path]:
     if expected_version and version != expected_version.removeprefix("v"):
         raise SystemExit(f"标签版本 {expected_version} 与 manifest 版本 {version} 不一致")
 
+    if (key_path is None) != (cert_path is None):
+        raise SystemExit("--key 与 --cert 必须同时指定，或同时省略以使用 fnpack cert import 导入的默认证书")
+
     output_dir.mkdir(parents=True, exist_ok=True)
+    versioned = output_dir / f"{APP_NAME}-{version}.fpk"
     with tempfile.TemporaryDirectory(prefix="llled-fpk-") as temp_dir:
-        app_tgz = Path(temp_dir) / "app.tgz"
+        temp_path = Path(temp_dir)
+        if sign:
+            stage_dir = stage_project_for_fnpack(temp_path / "stage")
+            signed_fpk = build_with_fnpack(
+                stage_dir,
+                temp_path / "fnpack-out",
+                fnpack_bin=fnpack_bin,
+                key_path=key_path,
+                cert_path=cert_path,
+            )
+            shutil.copyfile(signed_fpk, versioned)
+            verify_package(
+                versioned,
+                expected_checksum=None,
+                expected_version=version,
+                require_signature=True,
+            )
+        else:
+            app_tgz = temp_path / "app.tgz"
 
-        def write_app(archive: tarfile.TarFile) -> None:
-            add_tree(archive, PROJECT / "app", filter_app=True, epoch=epoch)
-            if (ROOT / "README.md").is_file():
-                add_bytes(archive, "README.md", normalized_bytes(ROOT / "README.md"), mode=0o600, epoch=epoch)
+            def write_app(archive: tarfile.TarFile) -> None:
+                add_tree(archive, PROJECT / "app", filter_app=True, epoch=epoch)
+                if (ROOT / "README.md").is_file():
+                    add_bytes(archive, "README.md", normalized_bytes(ROOT / "README.md"), mode=0o644, epoch=epoch)
 
-        write_gzip_tar(app_tgz, write_app, epoch=epoch)
-        app_data = app_tgz.read_bytes()
-        checksum = hashlib.md5(app_data).hexdigest()
-        packaged_manifest = manifest_with_checksum(source_manifest, checksum)
-        versioned = output_dir / f"{APP_NAME}-{version}.fpk"
+            write_gzip_tar(app_tgz, write_app, epoch=epoch)
+            app_data = app_tgz.read_bytes()
+            checksum = hashlib.md5(app_data).hexdigest()
+            packaged_manifest = manifest_with_checksum(source_manifest, checksum)
 
-        def write_outer(archive: tarfile.TarFile) -> None:
-            add_bytes(archive, "app.tgz", app_data, mode=0o600, epoch=epoch)
-            add_bytes(archive, "LICENSE", normalized_bytes(PROJECT / "LICENSE"), mode=0o600, epoch=epoch)
-            add_directory(archive, "cmd", epoch=epoch)
-            add_tree(archive, PROJECT / "cmd", prefix="cmd", command_tree=True, epoch=epoch)
-            add_directory(archive, "config", epoch=epoch)
-            add_tree(archive, PROJECT / "config", prefix="config", epoch=epoch)
-            add_bytes(archive, "ICON.PNG", (PROJECT / "ICON.PNG").read_bytes(), mode=0o600, epoch=epoch)
-            add_bytes(archive, "ICON_256.PNG", (PROJECT / "ICON_256.PNG").read_bytes(), mode=0o600, epoch=epoch)
-            add_bytes(archive, "manifest", packaged_manifest, mode=0o600, epoch=epoch)
+            def write_outer(archive: tarfile.TarFile) -> None:
+                add_bytes(archive, "app.tgz", app_data, mode=0o644, epoch=epoch)
+                add_bytes(archive, "LICENSE", normalized_bytes(PROJECT / "LICENSE"), mode=0o644, epoch=epoch)
+                add_directory(archive, "cmd", epoch=epoch)
+                add_tree(archive, PROJECT / "cmd", prefix="cmd", command_tree=True, epoch=epoch)
+                add_directory(archive, "config", epoch=epoch)
+                add_tree(archive, PROJECT / "config", prefix="config", epoch=epoch)
+                add_bytes(archive, "ICON.PNG", (PROJECT / "ICON.PNG").read_bytes(), mode=0o644, epoch=epoch)
+                add_bytes(archive, "ICON_256.PNG", (PROJECT / "ICON_256.PNG").read_bytes(), mode=0o644, epoch=epoch)
+                add_bytes(archive, "manifest", packaged_manifest, mode=0o644, epoch=epoch)
 
-        write_gzip_tar(versioned, write_outer, epoch=epoch)
-        verify_package(versioned, expected_checksum=checksum, expected_version=version)
+            write_gzip_tar(versioned, write_outer, epoch=epoch)
+            verify_package(
+                versioned,
+                expected_checksum=checksum,
+                expected_version=version,
+                require_signature=False,
+            )
 
     canonical = output_dir / f"{APP_NAME}.fpk"
     shutil.copyfile(versioned, canonical)
@@ -338,6 +501,7 @@ def build(output_dir: Path, expected_version: str | None) -> list[Path]:
     checksum_file.write_text(f"{sha256}  {versioned.name}\n", encoding="utf-8", newline="\n")
 
     print(f"版本: {version}")
+    print(f"签名: {'已签名 (fnpack)' if sign else '未签名 (本地测试包)'}")
     print(f"输出: {versioned}")
     print(f"固定名称: {canonical}")
     print(f"SHA256: {sha256}")
@@ -348,8 +512,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="构建 fnOS FPK 安装包")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
     parser.add_argument("--expect-version", help="要求与 manifest 一致的版本或 v 标签")
+    parser.add_argument("--sign", action="store_true", help="调用官方 fnpack 使用开发者证书签名并校验 META-INF")
+    parser.add_argument("--fnpack", help="指定 fnpack 可执行文件路径（默认从 PATH 或 FNOS_FNPACK 查找）")
+    parser.add_argument("--key", type=Path, help="指定开发者私钥 developer.key（默认使用 fnpack 已导入证书）")
+    parser.add_argument("--cert", type=Path, help="指定开发者证书 developer.crt（默认使用 fnpack 已导入证书）")
     args = parser.parse_args()
-    build(args.output_dir.resolve(), args.expect_version)
+    key_path = args.key or (Path(os.environ["FNOS_SIGN_KEY"]) if os.environ.get("FNOS_SIGN_KEY") else None)
+    cert_path = args.cert or (Path(os.environ["FNOS_SIGN_CERT"]) if os.environ.get("FNOS_SIGN_CERT") else None)
+    sign = args.sign or (key_path is not None and cert_path is not None)
+    build(
+        args.output_dir.resolve(),
+        args.expect_version,
+        sign=sign,
+        fnpack_bin=args.fnpack,
+        key_path=key_path.resolve() if key_path else None,
+        cert_path=cert_path.resolve() if cert_path else None,
+    )
 
 
 if __name__ == "__main__":

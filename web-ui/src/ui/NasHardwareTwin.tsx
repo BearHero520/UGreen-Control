@@ -466,16 +466,18 @@ export function NasHardwareTwin({
               UGREEN · DXP480T PLUS ALL-FLASH
             </text>
             <g className="nas-led-hit" onClick={() => onSelectId?.(selectedId === 'power' ? null : 'power')}>
-              <rect
-                x="195"
-                y="108"
-                width="110"
-                height="9"
-                rx="4.5"
-                fill={model.power.on ? model.power.color : '#2c3547'}
-                filter={model.power.on ? `url(#${uid}-t480Glow)` : undefined}
-                className={ledFxClass(model.power)}
-              />
+              <g className={ledFxClass(model.power)}>
+                <rect
+                  x="195"
+                  y="108"
+                  width="110"
+                  height="9"
+                  rx="4.5"
+                  fill={model.power.on ? model.power.color : '#2c3547'}
+                  opacity={ledCoreOpacity(model.power)}
+                  filter={model.power.on ? `url(#${uid}-t480Glow)` : undefined}
+                />
+              </g>
               <text x="250" y="130" textAnchor="middle" fill="#6f809c" fontSize="9.5" fontWeight="700">
                 POWER STATUS LED
               </text>
@@ -519,15 +521,15 @@ export function NasHardwareTwin({
                 <stop offset="0%" stopColor="#242c3b" />
                 <stop offset="100%" stopColor="#131823" />
               </linearGradient>
-              <filter id={`${uid}-ledGlow`} x="-160%" y="-160%" width="420%" height="420%">
-                <feGaussianBlur stdDeviation="4.5" result="blur" />
+              <filter id={`${uid}-ledGlow`} x="-140%" y="-140%" width="380%" height="380%">
+                <feGaussianBlur stdDeviation="2.8" result="blur" />
                 <feMerge>
                   <feMergeNode in="blur" />
                   <feMergeNode in="SourceGraphic" />
                 </feMerge>
               </filter>
-              <filter id={`${uid}-ledSpill`} x="-200%" y="-200%" width="500%" height="500%">
-                <feGaussianBlur stdDeviation="9.5" />
+              <filter id={`${uid}-ledSpill`} x="-180%" y="-180%" width="460%" height="460%">
+                <feGaussianBlur stdDeviation="5.5" />
               </filter>
             </defs>
 
@@ -615,17 +617,18 @@ export function NasHardwareTwin({
                   />
 
                   {/* Top Dynamic Light Bar on Bay Face */}
-                  <rect
-                    x={x + 8}
-                    y={y + 7}
-                    width={bayW - 16}
-                    height="4"
-                    rx="2"
-                    fill={isActive ? disk.color : '#2c3547'}
-                    opacity={isActive ? ledCoreOpacity(disk) : 0.42}
-                    filter={isActive ? `url(#${uid}-ledGlow)` : undefined}
-                    className={isBlinking ? ledFxClass(disk) : undefined}
-                  />
+                  <g className={isBlinking ? ledFxClass(disk) : undefined}>
+                    <rect
+                      x={x + 8}
+                      y={y + 7}
+                      width={bayW - 16}
+                      height="4"
+                      rx="2"
+                      fill={isActive ? disk.color : '#2c3547'}
+                      opacity={isActive ? ledCoreOpacity(disk) : 0.42}
+                      filter={isActive ? `url(#${uid}-ledGlow)` : undefined}
+                    />
+                  </g>
 
                   {/* Bay Index Number */}
                   <text
@@ -740,29 +743,27 @@ export function NasHardwareTwin({
                 stroke={selectedId === 'power' ? '#409EFF' : '#4a5872'}
                 strokeWidth={selectedId === 'power' ? 1.6 : 1}
               />
-              {model.power.on ? (
+              <g className={ledFxClass(model.power)}>
+                {model.power.on ? (
+                  <circle
+                    cx="81"
+                    cy="226"
+                    r="9"
+                    fill={model.power.color}
+                    opacity={ledGlowOpacity(model.power) * 0.36}
+                    filter={`url(#${uid}-ledSpill)`}
+                  />
+                ) : null}
                 <circle
                   cx="81"
                   cy="226"
-                  r="12"
-                  fill={model.power.color}
-                  opacity={ledGlowOpacity(model.power) * 0.48}
-                  filter={`url(#${uid}-ledSpill)`}
-                  className={ledFxClass(model.power)}
+                  r="4.2"
+                  fill={model.power.on ? model.power.color : '#333f54'}
+                  opacity={ledCoreOpacity(model.power)}
+                  filter={model.power.on ? `url(#${uid}-ledGlow)` : undefined}
                 />
-              ) : null}
-              <circle
-                cx="81"
-                cy="226"
-                r="4.6"
-                fill={model.power.on ? model.power.color : '#333f54'}
-                opacity={ledCoreOpacity(model.power)}
-                filter={model.power.on ? `url(#${uid}-ledGlow)` : undefined}
-                className={ledFxClass(model.power)}
-              />
-              {model.power.on ? (
-                <circle cx="81" cy="226" r="1.6" fill="#ffffff" opacity="0.9" className={ledFxClass(model.power)} />
-              ) : null}
+                {model.power.on ? <circle cx="81" cy="226" r="1.5" fill="#ffffff" opacity="0.88" /> : null}
+              </g>
               <text x="81" y="246" textAnchor="middle" fill="#6f82a0" fontSize="7.5" fontWeight="700">
                 PWR
               </text>
@@ -772,33 +773,33 @@ export function NasHardwareTwin({
             {model.network ? (
               <g className="nas-led-hit" onClick={() => onSelectId?.(selectedId === 'netdev' ? null : 'netdev')}>
                 <title>{`网络指示灯 · ${model.network.reason}`}</title>
-                {model.network.on ? (
-                  <circle
-                    cx="120"
-                    cy="226"
-                    r="11"
-                    fill={model.network.color}
-                    opacity={ledGlowOpacity(model.network) * 0.56}
-                    filter={`url(#${uid}-ledSpill)`}
-                    className={ledFxClass(model.network)}
+                <g className={ledFxClass(model.network)}>
+                  {model.network.on ? (
+                    <circle
+                      cx="120"
+                      cy="226"
+                      r="8.5"
+                      fill={model.network.color}
+                      opacity={ledGlowOpacity(model.network) * 0.38}
+                      filter={`url(#${uid}-ledSpill)`}
+                    />
+                  ) : null}
+                  <rect
+                    x="113"
+                    y="223"
+                    width="14"
+                    height="6"
+                    rx="3"
+                    fill={model.network.on ? model.network.color : '#2c3547'}
+                    opacity={ledCoreOpacity(model.network)}
+                    stroke={selectedId === 'netdev' ? '#409EFF' : 'none'}
+                    strokeWidth="1.4"
+                    filter={model.network.on ? `url(#${uid}-ledGlow)` : undefined}
                   />
-                ) : null}
-                <rect
-                  x="113"
-                  y="223"
-                  width="14"
-                  height="6"
-                  rx="3"
-                  fill={model.network.on ? model.network.color : '#2c3547'}
-                  opacity={ledCoreOpacity(model.network)}
-                  stroke={selectedId === 'netdev' ? '#409EFF' : 'none'}
-                  strokeWidth="1.4"
-                  filter={model.network.on ? `url(#${uid}-ledGlow)` : undefined}
-                  className={ledFxClass(model.network)}
-                />
-                {model.network.on ? (
-                  <rect x="116.5" y="224.8" width="7" height="2.4" rx="1.2" fill="#ffffff" opacity="0.88" className={ledFxClass(model.network)} />
-                ) : null}
+                  {model.network.on ? (
+                    <rect x="116.5" y="224.8" width="7" height="2.4" rx="1.2" fill="#ffffff" opacity="0.86" />
+                  ) : null}
+                </g>
                 <text x="120" y="246" textAnchor="middle" fill="#6f82a0" fontSize="7.5" fontWeight="700">
                   NET
                 </text>
@@ -820,42 +821,41 @@ export function NasHardwareTwin({
                   onClick={() => onSelectId?.(isSelected ? null : disk.id)}
                 >
                   <title>{`${disk.label} 指示灯 · ${effectLabel(disk.effect)}`}</title>
-                  {disk.on ? (
-                    <circle
-                      cx={cx}
-                      cy="226"
-                      r="11"
-                      fill={disk.color}
-                      opacity={ledGlowOpacity(disk) * 0.58}
-                      filter={`url(#${uid}-ledSpill)`}
-                      className={ledFxClass(disk)}
-                    />
-                  ) : null}
-                  <rect
-                    x={cx - 6.5}
-                    y="223"
-                    width="13"
-                    height="6"
-                    rx="3"
-                    fill={disk.on ? disk.color : '#2b3446'}
-                    opacity={ledCoreOpacity(disk)}
-                    stroke={isSelected ? '#409EFF' : 'none'}
-                    strokeWidth="1.4"
-                    filter={disk.on ? `url(#${uid}-ledGlow)` : undefined}
-                    className={ledFxClass(disk)}
-                  />
-                  {disk.on ? (
+                  <g className={ledFxClass(disk)}>
+                    {disk.on ? (
+                      <circle
+                        cx={cx}
+                        cy="226"
+                        r="8.5"
+                        fill={disk.color}
+                        opacity={ledGlowOpacity(disk) * 0.38}
+                        filter={`url(#${uid}-ledSpill)`}
+                      />
+                    ) : null}
                     <rect
-                      x={cx - 3.2}
-                      y="224.8"
-                      width="6.4"
-                      height="2.4"
-                      rx="1.2"
-                      fill="#ffffff"
-                      opacity="0.88"
-                      className={ledFxClass(disk)}
+                      x={cx - 6.5}
+                      y="223"
+                      width="13"
+                      height="6"
+                      rx="3"
+                      fill={disk.on ? disk.color : '#2b3446'}
+                      opacity={ledCoreOpacity(disk)}
+                      stroke={isSelected ? '#409EFF' : 'none'}
+                      strokeWidth="1.4"
+                      filter={disk.on ? `url(#${uid}-ledGlow)` : undefined}
                     />
-                  ) : null}
+                    {disk.on ? (
+                      <rect
+                        x={cx - 3.2}
+                        y="224.8"
+                        width="6.4"
+                        height="2.4"
+                        rx="1.2"
+                        fill="#ffffff"
+                        opacity="0.86"
+                      />
+                    ) : null}
+                  </g>
                   <text
                     x={cx}
                     y="246"

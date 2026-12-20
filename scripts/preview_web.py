@@ -1012,7 +1012,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if path == "/about/info":
             self.send_json({
                 "ok": True,
-                "display_name": "UGREEN工具箱",
+                "display_name": "UG工具箱",
                 "version": CURRENT_VERSION,
                 "maintainer": "BearHero",
                 "license": "AGPL-3.0",
@@ -1087,7 +1087,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="预览 UGREEN工具箱 Web UI")
+    parser = argparse.ArgumentParser(description="预览 UG工具箱 Web UI")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--profile", choices=sorted(PROFILE_META), default="dxp6800", help="预览指定机型能力")

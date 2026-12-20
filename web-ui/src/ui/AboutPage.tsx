@@ -1,5 +1,12 @@
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
+import {
+  parseMarkdownBlocks,
+  README_REPO_URL,
+  type AlertKind,
+  type BlockNode,
+  type InlineNode,
+} from '../lib/readmeMarkdown';
 import { updateState } from '../lib/version';
 
 export type AboutInfo = {
@@ -31,159 +38,212 @@ type ReadmeData = {
 
 type Toast = (message: string, type?: 'ok' | 'err') => void;
 
-const repositoryUrl = 'https://github.com/BearHero520/LLLED_FPK';
+const repositoryUrl = README_REPO_URL;
 
-function readmeHref(value: string) {
-  if (/^(https?:|#)/i.test(value)) return value;
-  return `${repositoryUrl}/blob/main/${value.replace(/^\.\//, '')}`;
+const ALERT_META: Record<AlertKind, { label: string; icon: string }> = {
+  note: { label: '说明', icon: 'bi-info-circle-fill' },
+  tip: { label: '提示', icon: 'bi-lightbulb-fill' },
+  important: { label: '重要说明', icon: 'bi-stars' },
+  warning: { label: '注意事项', icon: 'bi-exclamation-triangle-fill' },
+  caution: { label: '风险警告', icon: 'bi-shield-exclamation' },
+};
+
+function scrollToReadmeAnchor(anchorId: string) {
+  const target = document.getElementById(`readme-${anchorId}`);
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
-function InlineMarkdown({ text }: { text: string }) {
-  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g).filter(Boolean);
-  return (
-    <>
-      {tokens.map((token, index) => {
-        if (token.startsWith('**') && token.endsWith('**')) return <strong key={index}>{token.slice(2, -2)}</strong>;
-        if (token.startsWith('`') && token.endsWith('`')) return <code key={index}>{token.slice(1, -1)}</code>;
-        const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-        if (link)
+function renderInlineNodes(nodes: InlineNode[]): ReactNode {
+  return nodes.map((node, index) => {
+    switch (node.type) {
+      case 'text':
+        return <Fragment key={index}>{node.text}</Fragment>;
+      case 'strong':
+        return <strong key={index}>{renderInlineNodes(node.children)}</strong>;
+      case 'em':
+        return <em key={index}>{renderInlineNodes(node.children)}</em>;
+      case 'code':
+        return <code key={index}>{node.text}</code>;
+      case 'sub':
+        return <sub key={index}>{renderInlineNodes(node.children)}</sub>;
+      case 'break':
+        return <br key={index} />;
+      case 'image': {
+        const numericWidth = node.width && /^\d+$/.test(node.width) ? Number(node.width) : undefined;
+        return (
+          <img
+            key={index}
+            src={node.src}
+            alt={node.alt}
+            loading="lazy"
+            className={node.isBadge ? 'readme-badge' : 'readme-img'}
+            style={numericWidth ? { maxWidth: `min(100%, ${numericWidth}px)` } : undefined}
+          />
+        );
+      }
+      case 'link': {
+        const isBadgeLink = node.children.length === 1 && node.children[0].type === 'image' && node.children[0].isBadge;
+        if (node.anchorId) {
+          const anchorId = node.anchorId;
           return (
-            <a key={index} href={readmeHref(link[2])} target="_blank" rel="noopener noreferrer">
-              {link[1]}
+            <a
+              key={index}
+              href={node.href}
+              className={isBadgeLink ? 'readme-badge-link' : undefined}
+              onClick={(event) => {
+                event.preventDefault();
+                scrollToReadmeAnchor(anchorId);
+              }}
+            >
+              {renderInlineNodes(node.children)}
             </a>
           );
-        return <Fragment key={index}>{token}</Fragment>;
-      })}
-    </>
-  );
+        }
+        return (
+          <a
+            key={index}
+            href={node.href}
+            className={isBadgeLink ? 'readme-badge-link' : undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {renderInlineNodes(node.children)}
+          </a>
+        );
+      }
+    }
+  });
+}
+
+function isBadgeOnlyParagraph(children: InlineNode[]): boolean {
+  let hasBadge = false;
+  for (const node of children) {
+    if (node.type === 'text' && !node.text.trim()) continue;
+    if (node.type === 'image' && node.isBadge) {
+      hasBadge = true;
+      continue;
+    }
+    if (node.type === 'link' && node.children.length === 1 && node.children[0].type === 'image' && node.children[0].isBadge) {
+      hasBadge = true;
+      continue;
+    }
+    return false;
+  }
+  return hasBadge;
+}
+
+function renderBlocks(blocks: BlockNode[]): ReactNode {
+  return blocks.map((block, index) => {
+    switch (block.type) {
+      case 'anchor':
+        return <span key={`anchor-${block.id}-${index}`} id={`readme-${block.id}`} className="readme-anchor" />;
+      case 'hr':
+        return <hr key={`hr-${index}`} />;
+      case 'code':
+        return (
+          <pre key={`code-${index}`}>
+            <code>{block.text}</code>
+          </pre>
+        );
+      case 'heading': {
+        const content = renderInlineNodes(block.children);
+        if (block.level === 1) return <h1 key={index}>{content}</h1>;
+        if (block.level === 2) return <h2 key={index}>{content}</h2>;
+        if (block.level === 3) return <h3 key={index}>{content}</h3>;
+        return <h4 key={index}>{content}</h4>;
+      }
+      case 'paragraph':
+        if (isBadgeOnlyParagraph(block.children)) {
+          return (
+            <div key={`badges-${index}`} className="readme-badges">
+              {renderInlineNodes(block.children)}
+            </div>
+          );
+        }
+        return <p key={`p-${index}`}>{renderInlineNodes(block.children)}</p>;
+      case 'list': {
+        const Tag = block.ordered ? 'ol' : 'ul';
+        return (
+          <Tag key={`list-${index}`}>
+            {block.items.map((item, itemIndex) => (
+              <li key={itemIndex} className={item.indent > 0 ? `readme-li-indent-${item.indent}` : undefined}>
+                {renderInlineNodes(item.children)}
+              </li>
+            ))}
+          </Tag>
+        );
+      }
+      case 'blockquote':
+        if (block.alert) {
+          const meta = ALERT_META[block.alert];
+          return (
+            <blockquote key={`alert-${index}`} className={`readme-alert is-${block.alert}`}>
+              <div className="readme-alert-title">
+                <i className={`bi ${meta.icon}`} aria-hidden="true" />
+                <span>{meta.label}</span>
+              </div>
+              {renderBlocks(block.blocks)}
+            </blockquote>
+          );
+        }
+        return <blockquote key={`quote-${index}`}>{renderBlocks(block.blocks)}</blockquote>;
+      case 'table':
+        return (
+          <div className="readme-table-wrap" key={`table-${index}`}>
+            <table>
+              {block.header.length > 0 ? (
+                <thead>
+                  <tr>
+                    {block.header.map((cell, cellIndex) => (
+                      <th
+                        key={cellIndex}
+                        style={{
+                          textAlign: cell.align,
+                          width: cell.width,
+                        }}
+                      >
+                        {renderInlineNodes(cell.children)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+              ) : null}
+              <tbody>
+                {block.rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {row.map((cell, cellIndex) => (
+                      <td key={cellIndex} style={{ textAlign: cell.align }}>
+                        {renderInlineNodes(cell.children)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      case 'center':
+        return (
+          <div key={`center-${index}`} className="readme-center">
+            {renderBlocks(block.blocks)}
+          </div>
+        );
+      case 'details':
+        return (
+          <details key={`details-${index}`} className="readme-details">
+            <summary>{renderInlineNodes(block.summary)}</summary>
+            <div className="readme-details-body">{renderBlocks(block.blocks)}</div>
+          </details>
+        );
+    }
+  });
 }
 
 function MarkdownDocument({ content }: { content: string }) {
-  const lines = content.replace(/\r\n?/g, '\n').split('\n');
-  const blocks: ReactNode[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    if (!line.trim()) {
-      index += 1;
-      continue;
-    }
-    if (line.startsWith('```')) {
-      const code: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index].startsWith('```')) code.push(lines[index++]);
-      index += 1;
-      blocks.push(
-        <pre key={`code-${index}`}>
-          <code>{code.join('\n')}</code>
-        </pre>,
-      );
-      continue;
-    }
-    const heading = line.match(/^(#{1,4})\s+(.+)$/);
-    if (heading) {
-      const level = heading[1].length;
-      const children = <InlineMarkdown text={heading[2]} />;
-      blocks.push(
-        level === 1 ? (
-          <h1 key={index}>{children}</h1>
-        ) : level === 2 ? (
-          <h2 key={index}>{children}</h2>
-        ) : level === 3 ? (
-          <h3 key={index}>{children}</h3>
-        ) : (
-          <h4 key={index}>{children}</h4>
-        ),
-      );
-      index += 1;
-      continue;
-    }
-    if (/^\|.*\|$/.test(line) && /^\|?[\s:|-]+\|?$/.test(lines[index + 1] || '')) {
-      const rows: string[][] = [];
-      const header = line
-        .split('|')
-        .slice(1, -1)
-        .map((cell) => cell.trim());
-      index += 2;
-      while (index < lines.length && /^\|.*\|$/.test(lines[index]))
-        rows.push(
-          lines[index++]
-            .split('|')
-            .slice(1, -1)
-            .map((cell) => cell.trim()),
-        );
-      blocks.push(
-        <div className="readme-table-wrap" key={`table-${index}`}>
-          <table>
-            <thead>
-              <tr>
-                {header.map((cell, cellIndex) => (
-                  <th key={cellIndex}>
-                    <InlineMarkdown text={cell} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
-                  {row.map((cell, cellIndex) => (
-                    <td key={cellIndex}>
-                      <InlineMarkdown text={cell} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
-      continue;
-    }
-    if (/^[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (index < lines.length && /^[-*]\s+/.test(lines[index])) items.push(lines[index++].replace(/^[-*]\s+/, ''));
-      blocks.push(
-        <ul key={`list-${index}`}>
-          {items.map((item, itemIndex) => (
-            <li key={itemIndex}>
-              <InlineMarkdown text={item} />
-            </li>
-          ))}
-        </ul>,
-      );
-      continue;
-    }
-    if (/^\d+[.]\s+/.test(line)) {
-      const items: string[] = [];
-      while (index < lines.length && /^\d+[.]\s+/.test(lines[index]))
-        items.push(lines[index++].replace(/^\d+[.]\s+/, ''));
-      blocks.push(
-        <ol key={`ordered-${index}`}>
-          {items.map((item, itemIndex) => (
-            <li key={itemIndex}>
-              <InlineMarkdown text={item} />
-            </li>
-          ))}
-        </ol>,
-      );
-      continue;
-    }
-    const paragraph = [line.trim()];
-    index += 1;
-    while (
-      index < lines.length &&
-      lines[index].trim() &&
-      !/^(#{1,4})\s+|^```|^[-*]\s+|^\d+[.]\s+|^\|.*\|$/.test(lines[index])
-    )
-      paragraph.push(lines[index++].trim());
-    blocks.push(
-      <p key={`paragraph-${index}`}>
-        <InlineMarkdown text={paragraph.join(' ')} />
-      </p>,
-    );
-  }
-  return <div className="readme-document">{blocks}</div>;
+  const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
+  return <div className="readme-document">{renderBlocks(blocks)}</div>;
 }
 
 export function AboutPage({ hidden, info, onToast }: { hidden: boolean; info: AboutInfo | null; onToast: Toast }) {
@@ -237,11 +297,11 @@ export function AboutPage({ hidden, info, onToast }: { hidden: boolean; info: Ab
         <article className="pro-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <div className="pro-brand-logo-wrap" style={{ width: 68, height: 68, borderRadius: 18 }}>
-              <img src="./images/logo.png?v=2.1.0-toolbox" alt="UGREEN工具箱" style={{ width: 48, height: 48, borderRadius: 12 }} />
+              <img src="./images/logo.png?v=4.0.4-ug" alt="UG工具箱" style={{ width: 48, height: 48, borderRadius: 12 }} />
             </div>
             <div>
-              <span className="pro-kicker">UGREEN NAS SYSTEM TOOLBOX</span>
-              <h2 style={{ margin: '2px 0 4px', fontSize: 22 }}>{info?.display_name || 'UGREEN工具箱'}</h2>
+              <span className="pro-kicker">UG NAS SYSTEM TOOLBOX</span>
+              <h2 style={{ margin: '2px 0 4px', fontSize: 22 }}>{info?.display_name || 'UG工具箱'}</h2>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <span className="el-tag">v{currentVersion}</span>
                 <span className="el-tag is-info">{info?.license || 'AGPL-3.0'}</span>

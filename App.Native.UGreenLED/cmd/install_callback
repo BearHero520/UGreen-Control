@@ -12,7 +12,6 @@ CLI_DEST="${SERVER_DIR}/bin/ugreen_leds_cli"
 CLI_SHA256_FILE="${SERVER_DIR}/bin/ugreen_leds_cli.sha256"
 
 mkdir -p "${VAR_DIR}/log" "$RUNTIME_DIR" "$(dirname "$CLI_DEST")"
-chmod 0755 "$RUNTIME_DIR" 2>/dev/null || true
 LOG_DIR="${VAR_DIR}/log"
 UGREEN_LOG_COMPONENT="install"
 export LOG_DIR UGREEN_LOG_COMPONENT
@@ -39,7 +38,7 @@ if ! [[ "$CLI_SHA256" =~ ^[[:xdigit:]]{64}$ ]]; then
     exit 1
 fi
 CLI_SHA256="${CLI_SHA256,,}"
-ugreen_log_info "install.started" "开始准备 UGREEN工具箱运行环境" \
+ugreen_log_info "install.started" "开始准备 UG工具箱运行环境" \
     "app_root=$APP_ROOT" "var_dir=$VAR_DIR" "runtime_dir=$RUNTIME_DIR" \
     "server_dir=$SERVER_DIR" "uid=$(id -u 2>/dev/null || echo unknown)" \
     "kernel=$(uname -r 2>/dev/null || echo unknown)"
@@ -47,6 +46,7 @@ ugreen_log_info "install.started" "开始准备 UGREEN工具箱运行环境" \
 MISSING_PACKAGES=()
 command -v hdparm >/dev/null 2>&1 || MISSING_PACKAGES+=(hdparm)
 command -v ip >/dev/null 2>&1 || MISSING_PACKAGES+=(iproute2)
+command -v python3 >/dev/null 2>&1 || MISSING_PACKAGES+=(python3)
 if [[ ${#MISSING_PACKAGES[@]} -gt 0 ]] && command -v apt-get >/dev/null 2>&1; then
     if ugreen_log_run_raw "$INSTALL_LOG" 10485760 3 "dependency-install" \
         apt-get install -y -qq "${MISSING_PACKAGES[@]}"; then
@@ -99,31 +99,6 @@ if [[ -z "$CLI_READY" ]]; then
         "destination=$CLI_DEST" "checksum_file=$CLI_SHA256_FILE"
     echo "ERROR: bundled LED CLI is missing or does not match its checksum" >&2
     exit 1
-    CLI_TMP="${CLI_DEST}.download.$$"
-    rm -f "$CLI_TMP"
-    download_method=""
-    if command -v wget >/dev/null 2>&1 && \
-        ugreen_log_run_raw "$INSTALL_LOG" 10485760 3 "cli-download-wget" wget -O "$CLI_TMP" "$CLI_URL"; then
-        download_method="wget"
-    elif command -v curl >/dev/null 2>&1 && \
-        ugreen_log_run_raw "$INSTALL_LOG" 10485760 3 "cli-download-curl" curl -fsSL -o "$CLI_TMP" "$CLI_URL"; then
-        download_method="curl"
-    fi
-    if ! cli_checksum_ok "$CLI_TMP"; then
-        rm -f "$CLI_TMP"
-        ugreen_log_error "install.cli_download_failed" "ugreen_leds_cli 下载失败或 SHA256 校验不通过" \
-            "url=$CLI_URL" "download_method=${download_method:-none}" "destination=$CLI_DEST" "raw_log=install.log"
-        echo "ERROR: ugreen_leds_cli 下载失败或 SHA256 校验不通过" >&2
-        exit 1
-    fi
-    if ! mv "$CLI_TMP" "$CLI_DEST"; then
-        rm -f "$CLI_TMP" 2>/dev/null || true
-        ugreen_log_error "install.cli_place_failed" "无法把 LED CLI 写入应用目录" "destination=$CLI_DEST"
-        exit 1
-    fi
-    CLI_READY="$CLI_DEST"
-    ugreen_log_info "install.cli_downloaded" "已下载并校验 LED CLI" \
-        "method=$download_method" "destination=$CLI_DEST"
 else
     ugreen_log_info "install.cli_ready" "已找到并校验 LED CLI" "cli=$CLI_READY"
 fi
@@ -166,7 +141,10 @@ ensure_exec_files() {
     fi
 }
 
-ensure_exec_files "部分服务脚本执行权限设置失败" "server_dir" "$SERVER_DIR" "${SERVER_DIR}/"*.sh "${SERVER_DIR}/lib/"*.sh
+ensure_exec_files "部分服务脚本执行权限设置失败" "server_dir" "$SERVER_DIR" \
+    "${SERVER_DIR}/"*.sh "${SERVER_DIR}/"*.py "${SERVER_DIR}/lib/"*.sh \
+    "${SERVER_DIR}/bin/ugreen_leds_cli" "${SERVER_DIR}/bin/ugreen_leds_cli.compat" \
+    "${SERVER_DIR}/bin/ugreenctl" "${SERVER_DIR}/bin/ugreenctl-fand" "${SERVER_DIR}/bin/ugreenctl-ledd"
 ensure_exec_files "CGI 执行权限设置失败" "ui_dir" "${APP_ROOT}/ui" "${APP_ROOT}/ui/"*.cgi
 CMD_DIR="${APP_ROOT}/cmd"
 [[ -d "$CMD_DIR" ]] || CMD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
@@ -174,6 +152,13 @@ if [[ -n "$CMD_DIR" && -d "$CMD_DIR" ]] && compgen -G "${CMD_DIR}/*" >/dev/null;
     ensure_exec_files "生命周期脚本执行权限设置失败" "cmd_dir" "$CMD_DIR" "${CMD_DIR}/"*
 fi
 
+if [[ -f "${SERVER_DIR}/lib/priv_drop.sh" ]]; then
+    source "${SERVER_DIR}/lib/priv_drop.sh" 2>/dev/null || true
+    if declare -F ugreen_prepare_app_permissions >/dev/null; then
+        ugreen_prepare_app_permissions "$APP_ROOT" "$VAR_DIR" "$RUNTIME_DIR"
+    fi
+fi
+
 # 安装/升级回调只准备依赖与配置。服务启动由 fnOS 应用中心在文件切换完成后调用 cmd/main。
-ugreen_log_info "install.completed" "UGREEN工具箱运行环境准备完成" "cli=$CLI_READY"
+ugreen_log_info "install.completed" "UG工具箱运行环境准备完成" "cli=$CLI_READY"
 exit 0

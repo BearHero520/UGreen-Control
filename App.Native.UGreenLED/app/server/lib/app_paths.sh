@@ -5,14 +5,34 @@ ugreen_resolve_runtime() {
     APP_NAME="${APP_NAME:-App.Native.UGreenLED}"
     local primary="${UGREEN_RUNTIME_DIR:-${RUNTIME_DIR:-/run/${APP_NAME}}}"
     local fallback="${TMPDIR:-/tmp}/${APP_NAME}"
+    local app_user app_group gid=""
 
-    if mkdir -p "$primary" 2>/dev/null; then
+    if [[ -d "$primary" ]] || mkdir -p "$primary" 2>/dev/null; then
         RUNTIME_DIR="$primary"
     else
         mkdir -p "$fallback" 2>/dev/null || return 1
         RUNTIME_DIR="$fallback"
     fi
-    chmod 0755 "$RUNTIME_DIR" 2>/dev/null || true
+
+    # Never downgrade $RUNTIME_DIR back to 0755: non-root web_server.py and CGI
+    # workers need group write access to create PID/cache files while the sticky
+    # bit prevents unlinking root-owned sockets or daemon PID files.
+    if [[ "$(id -u 2>/dev/null || echo 1)" -eq 0 ]]; then
+        app_user="${UGREEN_APP_USER:-App.Native.UGreenLED}"
+        app_group="${UGREEN_APP_GROUP:-$app_user}"
+        if command -v getent >/dev/null 2>&1; then
+            gid=$(getent group "$app_group" 2>/dev/null | awk -F: 'NR==1 {print $3}')
+        fi
+        if [[ ! "$gid" =~ ^[0-9]+$ && -n "$app_user" && "$app_user" != "root" ]]; then
+            gid=$(id -g "$app_user" 2>/dev/null || true)
+        fi
+        if [[ "$gid" =~ ^[0-9]+$ ]]; then
+            chgrp "$gid" "$RUNTIME_DIR" 2>/dev/null || true
+            chmod 3775 "$RUNTIME_DIR" 2>/dev/null || true
+        else
+            chmod u+rwx,go+rx "$RUNTIME_DIR" 2>/dev/null || true
+        fi
+    fi
     export RUNTIME_DIR
 }
 

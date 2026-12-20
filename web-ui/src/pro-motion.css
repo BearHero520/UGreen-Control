@@ -57,37 +57,37 @@
   }
 }
 
-/* Realistic physical LED blink physics (sharp phosphor rise, natural decay) */
+/* Realistic physical LED blink physics (pure opacity so SVG blur/glow filters & child opacities stay intact) */
 @keyframes pro-led-blink-low {
-  0%, 100% { opacity: 1; filter: brightness(1.15); }
-  52% { opacity: 0.92; filter: brightness(1.05); }
-  62% { opacity: 0.14; filter: brightness(0.45); }
-  88% { opacity: 0.18; filter: brightness(0.5); }
+  0%, 100% { opacity: 1; }
+  52% { opacity: 0.92; }
+  62% { opacity: 0.14; }
+  88% { opacity: 0.18; }
 }
 
 @keyframes pro-led-blink-mid {
-  0%, 100% { opacity: 1; filter: brightness(1.22); }
-  45% { opacity: 0.95; filter: brightness(1.1); }
-  55% { opacity: 0.1; filter: brightness(0.4); }
-  85% { opacity: 0.14; filter: brightness(0.45); }
+  0%, 100% { opacity: 1; }
+  45% { opacity: 0.94; }
+  55% { opacity: 0.1; }
+  85% { opacity: 0.14; }
 }
 
 @keyframes pro-led-blink-high {
-  0%, 100% { opacity: 1; filter: brightness(1.35); }
+  0%, 100% { opacity: 1; }
   40% { opacity: 0.95; }
-  50% { opacity: 0.08; filter: brightness(0.35); }
+  50% { opacity: 0.08; }
   75% { opacity: 0.98; }
   85% { opacity: 0.12; }
 }
 
 @keyframes pro-led-breathe {
-  0%, 100% { opacity: 0.28; filter: brightness(0.75); }
-  50% { opacity: 1; filter: brightness(1.25); }
+  0%, 100% { opacity: 0.28; }
+  50% { opacity: 1; }
 }
 
 @keyframes pro-led-locate {
-  0%, 100% { opacity: 1; transform: scale(1.28); filter: brightness(1.65); }
-  50% { opacity: 0.1; transform: scale(0.88); filter: brightness(0.4); }
+  0%, 100% { opacity: 1; transform: scale(1.18); }
+  50% { opacity: 0.12; transform: scale(0.92); }
 }
 
 /* Spinning mechanical fan impeller */
@@ -153,8 +153,7 @@
   opacity: 1;
 }
 .led-fx-off {
-  opacity: 0.16;
-  filter: saturate(0.15) brightness(0.45);
+  opacity: 0.24;
 }
 .led-fx-blink-low {
   animation: pro-led-blink-low 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;

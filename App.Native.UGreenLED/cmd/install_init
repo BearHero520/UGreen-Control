@@ -3,5 +3,19 @@ APP_ROOT="${TRIM_APPDEST:-/var/apps/App.Native.UGreenLED}"
 VAR_DIR="${TRIM_PKGVAR:-${APP_ROOT}/var}"
 RUNTIME_DIR="${UGREEN_RUNTIME_DIR:-/run/App.Native.UGreenLED}"
 mkdir -p "${VAR_DIR}/log" "$RUNTIME_DIR"
-chmod 0755 "$RUNTIME_DIR" 2>/dev/null || true
+if [[ "$(id -u 2>/dev/null || echo 1)" -eq 0 ]]; then
+    APP_USER="${UGREEN_APP_USER:-App.Native.UGreenLED}"
+    APP_GROUP="${UGREEN_APP_GROUP:-$APP_USER}"
+    APP_GID=""
+    if command -v getent >/dev/null 2>&1; then
+        APP_GID=$(getent group "$APP_GROUP" 2>/dev/null | awk -F: 'NR==1 {print $3}')
+    fi
+    if [[ ! "$APP_GID" =~ ^[0-9]+$ && "$APP_USER" != "root" ]]; then
+        APP_GID=$(id -g "$APP_USER" 2>/dev/null || true)
+    fi
+    if [[ "$APP_GID" =~ ^[0-9]+$ ]]; then
+        chgrp "$APP_GID" "$RUNTIME_DIR" 2>/dev/null || true
+        chmod 3775 "$RUNTIME_DIR" 2>/dev/null || true
+    fi
+fi
 exit 0

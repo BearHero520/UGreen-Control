@@ -1,12 +1,12 @@
 {
     ".url": {
         "App.Native.UGreenLED.Web": {
-            "title": "UGREEN工具箱",
+            "title": "UG工具箱",
             "icon": "images/ugreen-toolbox-{0}.png",
             "type": "iframe",
             "protocol": "http",
             "url": "/cgi/ThirdParty/App.Native.UGreenLED/index.cgi/",
-            "allUsers": true
+            "allUsers": false
         }
     }
 }

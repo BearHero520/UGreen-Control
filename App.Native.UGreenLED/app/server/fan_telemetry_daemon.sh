@@ -1,5 +1,6 @@
 #!/bin/bash
 # Independent read-only fan telemetry sampler. It never controls LEDs or writes PWM.
+umask 0007
 
 APP_NAME="App.Native.UGreenLED"
 APP_ROOT="${TRIM_APPDEST:-${APP_ROOT:-/var/apps/${APP_NAME}}}"

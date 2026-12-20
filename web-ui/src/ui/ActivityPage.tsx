@@ -167,22 +167,34 @@ export function ActivityPage({
 
         <div className="blink-tier-grid">
           <div className="blink-tier-card">
-            <span className="blink-demo-orb led-fx-blink-low" style={{ backgroundColor: '#67c23a', boxShadow: '0 0 18px #67c23a' }} />
-            <strong>低频舒缓闪动</strong>
-            <span className="el-tag is-success">≥ 1× 阈值 ({diskThreshold} KB/s)</span>
-            <small style={{ color: 'var(--text-secondary)' }}>轻度文件访问 / 后台索引</small>
+            <span className="blink-demo-orb led-fx-blink-low" style={{ backgroundColor: '#67c23a', boxShadow: '0 0 10px rgba(103, 194, 58, 0.72)' }} />
+            <div className="blink-tier-copy">
+              <div className="blink-tier-head">
+                <strong>低频舒缓闪动</strong>
+                <span className="el-tag is-success">≥ 1× 阈值 ({diskThreshold} KB/s)</span>
+              </div>
+              <small style={{ color: 'var(--text-secondary)' }}>轻度文件访问 / 后台索引</small>
+            </div>
           </div>
           <div className="blink-tier-card">
-            <span className="blink-demo-orb led-fx-blink-mid" style={{ backgroundColor: '#409eff', boxShadow: '0 0 18px #409eff' }} />
-            <strong>中频律动闪动</strong>
-            <span className="el-tag">≥ 4× 阈值 ({diskThreshold * 4} KB/s)</span>
-            <small style={{ color: 'var(--text-secondary)' }}>影音串流 / 常规备份读写</small>
+            <span className="blink-demo-orb led-fx-blink-mid" style={{ backgroundColor: '#409eff', boxShadow: '0 0 10px rgba(64, 158, 255, 0.72)' }} />
+            <div className="blink-tier-copy">
+              <div className="blink-tier-head">
+                <strong>中频律动闪动</strong>
+                <span className="el-tag">≥ 4× 阈值 ({diskThreshold * 4} KB/s)</span>
+              </div>
+              <small style={{ color: 'var(--text-secondary)' }}>影音串流 / 常规备份读写</small>
+            </div>
           </div>
           <div className="blink-tier-card">
-            <span className="blink-demo-orb led-fx-blink-high" style={{ backgroundColor: '#22d3ee', boxShadow: '0 0 22px #22d3ee' }} />
-            <strong>高频急促闪烁</strong>
-            <span className="el-tag is-warning">≥ 16× 阈值 ({diskThreshold * 16} KB/s)</span>
-            <small style={{ color: 'var(--text-secondary)' }}>高速大文件拷贝 / RAID 同步</small>
+            <span className="blink-demo-orb led-fx-blink-high" style={{ backgroundColor: '#22d3ee', boxShadow: '0 0 12px rgba(34, 211, 238, 0.78)' }} />
+            <div className="blink-tier-copy">
+              <div className="blink-tier-head">
+                <strong>高频急促闪烁</strong>
+                <span className="el-tag is-warning">≥ 16× 阈值 ({diskThreshold * 16} KB/s)</span>
+              </div>
+              <small style={{ color: 'var(--text-secondary)' }}>高速大文件拷贝 / RAID 同步</small>
+            </div>
           </div>
         </div>
       </article>

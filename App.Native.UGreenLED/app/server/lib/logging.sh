@@ -330,7 +330,7 @@ _ugreen_log_trim_rotated_unlocked() {
             printf '[oversized log record omitted during rotation]\n' 2>/dev/null > "$file" || true
         fi
     fi
-    chmod 0640 "$file" 2>/dev/null || true
+    chmod 0660 "$file" 2>/dev/null || true
     rm -f "${file}.trim.$$" "${file}.clean.$$" 2>/dev/null || true
 }
 
@@ -375,6 +375,7 @@ ugreen_log_rotate_file() {
     if [[ "$UGREEN_LOG_USE_FLOCK" == "true" ]]; then
         {
             flock -w 1 9 2>/dev/null || return 0
+            chmod 0660 "$lock" 2>/dev/null || true
             _ugreen_log_rotate_unlocked "$file" "$max_bytes" "$keep"
         } 2>/dev/null 9>>"$lock"
     else
@@ -399,7 +400,7 @@ _ugreen_log_write_line() {
         [[ "$UGREEN_LOG_STDERR_FALLBACK" == "true" ]] && printf '%s\n' "$line" >&2
         return 1
     fi
-    chmod 0750 "$dir" 2>/dev/null || true
+    chmod u=rwx,g=rwx,o= "$dir" 2>/dev/null || true
     lock="${file}.lock"
 
     if [[ "$UGREEN_LOG_USE_FLOCK" == "true" ]]; then
@@ -407,7 +408,7 @@ _ugreen_log_write_line() {
             if flock -w 1 9 2>/dev/null; then
                 _ugreen_log_rotate_unlocked "$file"
                 if printf '%s\n' "$line" 2>/dev/null >> "$file"; then rc=0; fi
-                chmod 0640 "$file" 2>/dev/null || true
+                chmod 0660 "$file" "$lock" 2>/dev/null || true
             else
                 if printf '%s\n' "$line" 2>/dev/null >> "$file"; then rc=0; fi
             fi
@@ -417,7 +418,7 @@ _ugreen_log_write_line() {
         if _ugreen_log_acquire_fallback_lock "$fallback_lock" 20; then
             _ugreen_log_rotate_unlocked "$file"
             if printf '%s\n' "$line" 2>/dev/null >> "$file"; then rc=0; fi
-            chmod 0640 "$file" 2>/dev/null || true
+            chmod 0660 "$file" 2>/dev/null || true
             _ugreen_log_release_fallback_lock "$fallback_lock"
         else
             if printf '%s\n' "$line" 2>/dev/null >> "$file"; then rc=0; fi
@@ -459,7 +460,7 @@ _ugreen_log_append_raw_line_unlocked() {
         _ugreen_log_rotate_now_unlocked "$file" "$max_bytes" "$keep"
     fi
     printf '%s\n' "$line" 2>/dev/null >> "$file" || return 1
-    chmod 0640 "$file" 2>/dev/null || true
+    chmod 0660 "$file" 2>/dev/null || true
     return 0
 }
 
@@ -495,6 +496,7 @@ _ugreen_log_write_raw_line() {
     if [[ "$UGREEN_LOG_USE_FLOCK" == "true" ]]; then
         {
             flock -w 1 9 2>/dev/null || return 1
+            chmod 0660 "$lock" 2>/dev/null || true
             _ugreen_log_append_raw_line_unlocked "$file" "$max_bytes" "$keep" "$line"
             return $?
         } 2>/dev/null 9>>"$lock"
@@ -567,6 +569,7 @@ ugreen_log_run_raw() {
             flock_entered=true
             if flock -w 300 9 2>/dev/null; then
                 flock_acquired=true
+                chmod 0660 "$lock" 2>/dev/null || true
                 if _ugreen_log_run_raw_unlocked "$file" "$max_bytes" "$keep" "$operation" "$@"; then
                     rc=0
                 else
@@ -686,8 +689,8 @@ ugreen_log_rate_limited() {
     if $emitted; then
         tmp="${state_file}.tmp.${BASHPID:-$$}.${RANDOM:-0}"
         if printf '%s\n' "$now" 2>/dev/null > "$tmp" && mv -f "$tmp" "$state_file" 2>/dev/null; then
-            chmod 0750 "$state_root" 2>/dev/null || true
-            chmod 0640 "$state_file" 2>/dev/null || true
+            chmod u=rwx,g=rwx,o= "$state_root" 2>/dev/null || true
+            chmod 0660 "$state_file" 2>/dev/null || true
         else
             rm -f "$tmp" 2>/dev/null || true
         fi

@@ -1,5 +1,6 @@
 #!/bin/bash
 # LED 守护进程：全局模式 + 动态盘位映射 + 速度闪动 + 电源/网络灯
+umask 0007
 APP_NAME="App.Native.UGreenLED"
 APP_ROOT="${TRIM_APPDEST:-${APP_ROOT:-/var/apps/${APP_NAME}}}"
 VAR_DIR="${TRIM_PKGVAR:-${VAR_DIR:-${APP_ROOT}/var}}"
