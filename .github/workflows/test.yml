@@ -29,7 +29,10 @@ jobs:
             bash -n "$file"
           done
           node --check App.Native.UGreenLED/app/www/js/app.js
-          python3 -m py_compile scripts/preview_web.py
+          python3 -m py_compile scripts/preview_web.py \
+            App.Native.UGreenLED/app/server/priv_helper.py \
+            App.Native.UGreenLED/app/server/priv_client.py \
+            App.Native.UGreenLED/app/server/web_server.py
 
       - name: Run tests
         shell: bash
@@ -37,6 +40,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s tests -p test_almighty_import.py
           python3 -m unittest discover -s tests -p test_preview_web.py
+          python3 -m unittest discover -s tests -p test_privilege_separation.py
           for test_file in tests/test_*.sh; do
             echo "==> $test_file"
             bash "$test_file"

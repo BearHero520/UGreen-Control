@@ -28,7 +28,10 @@ jobs:
             bash -n "$file"
           done
           node --check App.Native.UGreenLED/app/www/js/app.js
-          python3 -m py_compile scripts/preview_web.py
+          python3 -m py_compile scripts/preview_web.py scripts/build_fpk.py \
+            App.Native.UGreenLED/app/server/priv_helper.py \
+            App.Native.UGreenLED/app/server/priv_client.py \
+            App.Native.UGreenLED/app/server/web_server.py
 
       - name: Run tests
         shell: bash
@@ -36,6 +39,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s tests -p test_almighty_import.py
           python3 -m unittest discover -s tests -p test_preview_web.py
+          python3 -m unittest discover -s tests -p test_privilege_separation.py
           for test_file in tests/test_*.sh; do
             echo "==> $test_file"
             bash "$test_file"
@@ -62,7 +66,34 @@ jobs:
       - name: Build FPK
         env:
           SOURCE_DATE_EPOCH: "0"
-        run: python3 scripts/build_fpk.py --output-dir dist --expect-version "${{ steps.version.outputs.version }}"
+          FNOS_DEVELOPER_KEY: ${{ secrets.FNOS_DEVELOPER_KEY }}
+          FNOS_DEVELOPER_CERT: ${{ secrets.FNOS_DEVELOPER_CERT }}
+          FNOS_FNPACK_URL: ${{ vars.FNOS_FNPACK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${FNOS_DEVELOPER_KEY:-}" && -n "${FNOS_DEVELOPER_CERT:-}" ]]; then
+            fnpack_url="${FNOS_FNPACK_URL:-https://static2.fnnas.com/fnpack/fnpack-1.3.4-linux-amd64}"
+            fnpack_bin="$RUNNER_TEMP/fnpack"
+            key_file="$RUNNER_TEMP/developer.key"
+            cert_file="$RUNNER_TEMP/developer.crt"
+            trap 'rm -f "$key_file" "$cert_file"' EXIT
+            curl -fsSL -o "$fnpack_bin" "$fnpack_url"
+            chmod 0755 "$fnpack_bin"
+            umask 0077
+            printf '%s\n' "$FNOS_DEVELOPER_KEY" > "$key_file"
+            printf '%s\n' "$FNOS_DEVELOPER_CERT" > "$cert_file"
+            python3 scripts/build_fpk.py \
+              --sign \
+              --fnpack "$fnpack_bin" \
+              --key "$key_file" \
+              --cert "$cert_file" \
+              --output-dir dist \
+              --expect-version "${{ steps.version.outputs.version }}"
+          else
+            echo "::notice::FNOS_DEVELOPER_KEY/FNOS_DEVELOPER_CERT not configured; building unsigned FPK"
+            python3 scripts/build_fpk.py --output-dir dist --expect-version "${{ steps.version.outputs.version }}"
+          fi
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4

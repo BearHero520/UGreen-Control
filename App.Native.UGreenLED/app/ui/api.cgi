@@ -9,6 +9,18 @@ for d in "${APP_ROOT}/server" "${APP_ROOT}/target/server"; do
 done
 SERVER_DIR="${SERVER_DIR:-${APP_ROOT}/server}"
 
+# Drop from root to the dedicated non-root application user before parsing any
+# HTTP/CGI inputs. Sourced invocations from priv_action.sh (BASH_SOURCE != $0)
+# run strictly allowlisted actions already verified by priv_helper.py.
+if [[ "${BASH_SOURCE[0]}" == "$0" && "$(id -u 2>/dev/null || echo 1)" -eq 0 && "${UGREEN_DISABLE_PRIV_DROP:-0}" != "1" ]]; then
+    if [[ -f "${SERVER_DIR}/lib/priv_drop.sh" ]]; then
+        source "${SERVER_DIR}/lib/priv_drop.sh" 2>/dev/null || true
+        if declare -F ugreen_exec_as_app_user >/dev/null; then
+            ugreen_exec_as_app_user /bin/bash "$0" "$@"
+        fi
+    fi
+fi
+
 LIB_DIR="${SERVER_DIR}/lib"
 LOG_DIR="${VAR_DIR}/log"
 UGREEN_LOG_COMPONENT="api"
@@ -50,12 +62,12 @@ else
             context+=" ${key}=\"$(_ugreen_api_fallback_sanitize "$value")\""
         done
         mkdir -p "$LOG_DIR" 2>/dev/null || return 0
-        chmod 0750 "$LOG_DIR" 2>/dev/null || true
+        chmod u=rwx,g=rwx,o= "$LOG_DIR" 2>/dev/null || true
         printf '[%s] [%s] [api] [pid=%s] [request=%s] [event=%s] [source=api.cgi:fallback:0] msg="%s"%s\n' \
             "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || echo unknown-time)" "$level" "${BASHPID:-$$}" \
             "$(_ugreen_api_fallback_sanitize "${UGREEN_REQUEST_ID:-unassigned}")" "$event" \
             "$(_ugreen_api_fallback_sanitize "$message")" "$context" >> "$UGREEN_LOG_FILE" 2>/dev/null || true
-        chmod 0640 "$UGREEN_LOG_FILE" 2>/dev/null || true
+        chmod 0660 "$UGREEN_LOG_FILE" 2>/dev/null || true
         return 0
     }
     ugreen_log_debug() { :; }
@@ -142,11 +154,41 @@ QUERY_STRING="${QUERY_STRING:-}"
 REQUEST_METHOD="${REQUEST_METHOD:-GET}"
 POST_DATA=""
 POST_TOO_LARGE=false
-if [[ "$REQUEST_METHOD" == "POST" && "${CONTENT_LENGTH:-0}" =~ ^[0-9]+$ && "${CONTENT_LENGTH:-0}" -gt 65536 ]]; then
-    POST_TOO_LARGE=true
-elif [[ "$REQUEST_METHOD" == "POST" && "${CONTENT_LENGTH:-0}" =~ ^[0-9]+$ ]]; then
-    POST_DATA=$(head -c "${CONTENT_LENGTH:-0}")
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    if [[ "$REQUEST_METHOD" == "POST" && "${CONTENT_LENGTH:-0}" =~ ^[0-9]+$ && "${CONTENT_LENGTH:-0}" -gt 65536 ]]; then
+        POST_TOO_LARGE=true
+    elif [[ "$REQUEST_METHOD" == "POST" && "${CONTENT_LENGTH:-0}" =~ ^[0-9]+$ ]]; then
+        POST_DATA=$(head -c "${CONTENT_LENGTH:-0}")
+    fi
 fi
+
+ugreen_priv_helper_socket() {
+    printf '%s\n' "${UGREEN_PRIV_HELPER_SOCK:-${RUNTIME_DIR}/priv-helper.sock}"
+}
+
+ugreen_priv_should_proxy() {
+    [[ "${UGREEN_PRIV_DIRECT_EXEC:-0}" == "1" ]] && return 1
+    local sock
+    sock=$(ugreen_priv_helper_socket)
+    [[ -S "$sock" || "${UGREEN_PRIV_HELPER_REQUIRED:-0}" == "1" ]]
+}
+
+ugreen_priv_call() {
+    local action="$1" timeout_sec="35" sock client kv
+    shift
+    [[ "$action" == "hardware_diagnostics" ]] && timeout_sec="95"
+    sock=$(ugreen_priv_helper_socket)
+    client="${SERVER_DIR}/priv_client.py"
+    if [[ ! -f "$client" ]] || ! command -v python3 >/dev/null 2>&1; then
+        echo '{"ok":false,"error":"privileged hardware helper unavailable"}'
+        return 75
+    fi
+    local -a cmd=(python3 "$client" --socket "$sock" --action "$action" --request-id "${UGREEN_REQUEST_ID:-}" --timeout "$timeout_sec")
+    for kv in "$@"; do
+        cmd+=(--param "$kv")
+    done
+    "${cmd[@]}"
+}
 
 # fnOS/nginx 传参方式不一：PATH_INFO 可能是 /status、status、或整段 .../api.cgi/status
 ugreen_api_path() {
@@ -188,18 +230,26 @@ api_http_reason() {
     case "${1:-500}" in
         200) printf '%s' "OK" ;;
         400) printf '%s' "Bad Request" ;;
+        403) printf '%s' "Forbidden" ;;
         404) printf '%s' "Not Found" ;;
         405) printf '%s' "Method Not Allowed" ;;
         409) printf '%s' "Conflict" ;;
         413) printf '%s' "Payload Too Large" ;;
         503) printf '%s' "Service Unavailable" ;;
+        504) printf '%s' "Gateway Timeout" ;;
         *) printf '%s' "Internal Server Error" ;;
     esac
 }
 
 api_http_status_for_response() {
     local response="${1:-}" handler_rc="${2:-0}"
-    if [[ "$handler_rc" != "0" ]]; then
+    if [[ "$handler_rc" == "75" ]]; then
+        printf '%s' 503
+    elif [[ "$handler_rc" == "403" ]]; then
+        printf '%s' 403
+    elif [[ "$handler_rc" == "124" ]]; then
+        printf '%s' 504
+    elif [[ "$handler_rc" != "0" ]]; then
         printf '%s' 500
     elif [[ $response != '{"ok":false'* ]]; then
         printf '%s' 200
@@ -268,9 +318,10 @@ current_app_version() {
         "${APP_ROOT}/manifest" \
         "${APP_ROOT}/target/manifest" \
         "${APP_ROOT}/../manifest" \
+        "/var/apps/${APP_NAME}/manifest" \
         "/var/apps/@appcenter/${APP_NAME}/manifest"; do
         [[ -f "$manifest_file" ]] || continue
-        version=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$manifest_file" | head -n 1)
+        version=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$manifest_file" | head -n 1 | tr -d '\r')
         version="${version//[[:space:]]/}"
         [[ -n "$version" ]] && { printf '%s' "$version"; return; }
     done
@@ -348,7 +399,9 @@ update_check_json() {
 
 fetch_github_readme() {
     if [[ "$ABOUT_README_RAW_URL" == file://* ]]; then
-        cat "${ABOUT_README_RAW_URL#file://}"
+        local local_path="${ABOUT_README_RAW_URL#file://}"
+        [[ "$(basename "$local_path")" == "README.md" && -f "$local_path" && ! -L "$local_path" ]] || return 1
+        cat "$local_path"
     elif command -v curl >/dev/null 2>&1; then
         curl -fsSL --retry 2 --connect-timeout 5 --max-time 20 \
             -H 'Accept: text/plain' -H 'User-Agent: UGREEN-Toolbox-fnOS' \
@@ -362,7 +415,7 @@ fetch_github_readme() {
 }
 
 about_info_json() {
-    printf '{"ok":true,"display_name":"UGREEN工具箱","version":"%s","maintainer":"BearHero","license":"AGPL-3.0","repository_url":"https://github.com/%s","readme_url":"%s","qq_group":"1108837172"}' \
+    printf '{"ok":true,"display_name":"UG工具箱","version":"%s","maintainer":"BearHero","license":"AGPL-3.0","repository_url":"https://github.com/%s","readme_url":"%s","qq_group":"1108837172"}' \
         "$(json_str "$(current_app_version)")" "$(json_str "$UPDATE_REPOSITORY")" \
         "$(json_str "$ABOUT_README_SOURCE_URL")"
 }
@@ -787,11 +840,11 @@ clear_application_logs() {
     fi
     rm -f "${RUNTIME_DIR}/log-rate/"* 2>/dev/null || true
     rmdir "${RUNTIME_DIR}/log-rate" 2>/dev/null || true
-    chmod 0640 "$file" 2>/dev/null || true
+    chmod 0660 "$file" 2>/dev/null || true
 }
 
 handle_api_request() {
-if [[ "$REQUEST_METHOD" == POST && "$API_PATH" == /bios/* ]]; then
+if ! ugreen_priv_should_proxy && [[ "$REQUEST_METHOD" == POST && "$API_PATH" == /bios/* ]]; then
     mkdir -p "$(dirname "$(bios_fan_curve_pid_path)")"
     if ! { exec 8>"$(dirname "$(bios_fan_curve_pid_path)")/bios-write.lock"; } || ! flock -w 15 8; then
         echo '{"ok":false,"error":"另一项 BIOS 设置正在执行，请稍后重试"}'
@@ -802,6 +855,8 @@ case "$API_PATH" in
     /hardware/diagnostics)
         if [[ "$REQUEST_METHOD" != "GET" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call hardware_diagnostics
         else
             hardware_diagnostics_json
         fi
@@ -823,7 +878,9 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"invalid log level"}'
         elif settings_set "$SETTINGS_FILE" logging level "$level"; then
             UGREEN_LOG_LEVEL="${level^^}"
-            if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+            if ugreen_priv_should_proxy; then
+                ugreen_priv_call daemon_signal "signal=HUP" >/dev/null || true
+            elif [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
                 kill -HUP "$(cat "$PID_FILE")" 2>/dev/null || true
             fi
             ugreen_log_audit "logging.level_changed" "日志记录级别已更新" "level=$level"
@@ -867,6 +924,10 @@ case "$API_PATH" in
         ;;
 
     /status)
+        if ugreen_priv_should_proxy; then
+            ugreen_priv_call status
+            return
+        fi
         d="stopped"
         [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null && d="running"
         mode=$(settings_get "$SETTINGS_FILE" mode global "smart")
@@ -887,11 +948,17 @@ case "$API_PATH" in
             "$d" "$mode" "$(json_str "$night_mode")" "$night_active" "${night_pct:-25}" "$net" "$(json_str "$nlabel")" "${nd:-0}" "${no:-0}" "${rx:-0}" "${tx:-0}" "${total:-0}" "${updated:-0}" "$lab_active" "$(json_str "$st")"
         ;;
     /hardware/status)
-        hardware_status_json
+        if ugreen_priv_should_proxy; then
+            ugreen_priv_call hardware_status
+        else
+            hardware_status_json
+        fi
         ;;
     /hardware/reprobe)
         if [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call hardware_reprobe
         else
             _HW_UPSTREAM_CACHE_KEY=""
             _HW_UPSTREAM_CACHE_VAL=""
@@ -917,25 +984,37 @@ case "$API_PATH" in
         fi
         ;;
     /bios/status)
-        bios_status_json
+        if ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_status
+        else
+            bios_status_json
+        fi
         ;;
     /bios/confirmation)
         confirmation=$(query_value confirm)
-        expected_confirmation=$(bios_write_confirmation_token)
         if [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
-        elif [[ -z "$expected_confirmation" ]]; then
-            echo '{"ok":false,"error":"this model has no protected BIOS write confirmation"}'
-        elif [[ "$confirmation" != "$expected_confirmation" ]]; then
-            echo '{"ok":false,"error":"invalid BIOS write confirmation"}'
-        elif bios_remember_write_risk; then
-            echo '{"ok":true,"write_confirmation_acknowledged":true}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_confirmation "confirm=$confirmation"
         else
-            echo '{"ok":false,"error":"unable to save BIOS write confirmation"}'
+            expected_confirmation=$(bios_write_confirmation_token)
+            if [[ -z "$expected_confirmation" ]]; then
+                echo '{"ok":false,"error":"this model has no protected BIOS write confirmation"}'
+            elif [[ "$confirmation" != "$expected_confirmation" ]]; then
+                echo '{"ok":false,"error":"invalid BIOS write confirmation"}'
+            elif bios_remember_write_risk; then
+                echo '{"ok":true,"write_confirmation_acknowledged":true}'
+            else
+                echo '{"ok":false,"error":"unable to save BIOS write confirmation"}'
+            fi
         fi
         ;;
     /bios/telemetry)
-        bios_telemetry_json "$(query_value range)"
+        if ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_telemetry "range=$(query_value range)"
+        else
+            bios_telemetry_json "$(query_value range)"
+        fi
         ;;
     /bios/fan)
         channel=$(query_value channel)
@@ -945,6 +1024,8 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"method not allowed"}'
         elif ! [[ "$channel" =~ ^(cpu|sys|all)$ && "$pwm" =~ ^[0-9]+$ ]] || (( pwm < 0 || pwm > 255 )); then
             echo '{"ok":false,"error":"风扇参数无效"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_fan "channel=$channel" "pwm=$pwm" "confirm=$(query_value confirm)"
         elif ! bios_write_confirmation_valid; then
             if [[ "$(bios_detected_profile)" == "dxp2800" || "$(bios_detected_profile)" == "dx4600" || "$(bios_detected_profile)" == "dxp4800" || "$(bios_detected_profile)" == "dxp4800s" || "$(bios_detected_profile)" == "dxp6800" || "$(bios_detected_profile)" == "dxp6800pro" || "$(bios_detected_profile)" == "dxp8800pro" ]]; then
                 echo '{"ok":false,"error":"固件逆向风扇写入需要先确认风险"}'
@@ -980,12 +1061,23 @@ case "$API_PATH" in
         curve_cpu=$(query_value cpu); curve_cpu="${curve_cpu:-50,55,75,80,90}"
         curve_hdd=$(query_value hdd); curve_hdd="${curve_hdd:-40,45,50,55,70}"
         curve_ssd=$(query_value ssd); curve_ssd="${curve_ssd:-45,50,60,65,70}"
-        curve_pwm=$(query_value pwm); curve_pwm="${curve_pwm:-$(if [[ "$(bios_detected_profile)" == idx6012 ]]; then echo 64,128,170,198; else echo 64,128,204,255; fi)}"
+        curve_pwm=$(query_value pwm)
         curve_storage=$(query_value require_storage); curve_storage="${curve_storage:-false}"
         if [[ "$REQUEST_METHOD" == "GET" ]]; then
-            bios_fan_curve_status_json
+            if ugreen_priv_should_proxy; then
+                ugreen_priv_call bios_fan_curve_get
+            else
+                bios_fan_curve_status_json
+            fi
         elif [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_fan_curve_post \
+                "action=$curve_action" "mode=$curve_mode" "interval=$curve_interval" \
+                "downshift=$curve_downshift" "minimum=$curve_minimum" \
+                "cpu=$curve_cpu" "hdd=$curve_hdd" "ssd=$curve_ssd" \
+                "pwm=$curve_pwm" "require_storage=$curve_storage" \
+                "confirm=$(query_value confirm)"
         elif [[ "$curve_action" == "stop" ]]; then
             if bios_fan_curve_stop; then
                 bios_status_json "自动温控曲线已停止；当前 PWM 保持最后一次安全写入值"
@@ -996,16 +1088,23 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"温控曲线操作无效"}'
         elif ! bios_write_confirmation_valid; then
             echo '{"ok":false,"error":"受保护机型启动自动温控前需要先确认风险"}'
-        elif bios_fan_curve_start "$curve_mode" "$curve_interval" "$curve_downshift" "$curve_minimum" \
-                "$curve_cpu" "$curve_hdd" "$curve_ssd" "$curve_pwm" "$curve_storage" true; then
-            bios_status_json "自动温控曲线已启动"
         else
-            printf '{"ok":false,"error":"%s"}' "$(json_str "${BIOS_LAST_ERROR:-自动温控曲线启动失败}")"
+            curve_pwm="${curve_pwm:-$(if [[ "$(bios_detected_profile)" == idx6012 ]]; then echo 64,128,170,198; else echo 64,128,204,255; fi)}"
+            if bios_fan_curve_start "$curve_mode" "$curve_interval" "$curve_downshift" "$curve_minimum" \
+                "$curve_cpu" "$curve_hdd" "$curve_ssd" "$curve_pwm" "$curve_storage" true; then
+                bios_status_json "自动温控曲线已启动"
+            else
+                printf '{"ok":false,"error":"%s"}' "$(json_str "${BIOS_LAST_ERROR:-自动温控曲线启动失败}")"
+            fi
         fi
         ;;
     /bios/fan/mode)
         if [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_fan_mode \
+                "channel=$(query_value channel)" "mode=$(query_value mode)" \
+                "confirm=$(query_value confirm)"
         elif [[ "$(bios_detected_profile)" != idx6012 ]]; then
             echo '{"ok":false,"error":"暂时只开放手动 PWM；原厂自动模式由软件温控曲线实现，不能用 pwm*_enable=2 代替"}'
         elif [[ "$(query_value channel)" != sys || "$(query_value mode)" != auto ]]; then
@@ -1025,6 +1124,8 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"method not allowed"}'
         elif ! [[ "$policy" =~ ^(on|off|last)$ ]]; then
             echo '{"ok":false,"error":"来电启动参数无效"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_startup "policy=$policy" "confirm=$(query_value confirm)"
         elif ! bios_write_confirmation_valid; then
             echo '{"ok":false,"error":"受保护写入需要先在页面确认风险"}'
         elif bios_set_startup_saved "$policy"; then
@@ -1040,6 +1141,8 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"method not allowed"}'
         elif ! [[ "$policy" =~ ^(on|off)$ ]]; then
             echo '{"ok":false,"error":"网络唤醒参数无效"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_wol "policy=$policy" "interface=$wol_interface" "confirm=$(query_value confirm)"
         elif ! bios_write_confirmation_valid; then
             echo '{"ok":false,"error":"固件逆向网络唤醒写入需要先在页面确认风险"}'
         elif bios_set_wol_saved "$policy" "$wol_interface"; then
@@ -1059,6 +1162,10 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"定时开关机开关无效"}'
         elif [[ "$enabled" == "true" ]] && ! { bios_schedule_days_valid "$days" && bios_schedule_time_valid "$wake_time" && bios_schedule_time_valid "$shutdown_time"; }; then
             echo '{"ok":false,"error":"定时开关机的日期或时间无效"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call bios_power_schedule \
+                "enabled=$enabled" "days=$days" "wake_time=$wake_time" \
+                "shutdown_time=$shutdown_time" "confirm=$(query_value confirm)"
         elif ! bios_write_confirmation_valid; then
             echo '{"ok":false,"error":"固件逆向 RTC 定时开机需要先在页面确认风险"}'
         elif bios_power_schedule_set "$SETTINGS_FILE" "$enabled" "$days" "$wake_time" "$shutdown_time"; then
@@ -1068,6 +1175,10 @@ case "$API_PATH" in
         fi
         ;;
     /mapping)
+        if declare -F ugreen_priv_should_proxy >/dev/null && ugreen_priv_should_proxy; then
+            ugreen_priv_call mapping
+            return
+        fi
         disk_load_mapping_from_settings "$SETTINGS_FILE" 2>/dev/null || DISK_LED_MAP=()
         printf '{"ok":true,"mapping":['
         first=1
@@ -1126,9 +1237,13 @@ case "$API_PATH" in
             if $POST_TOO_LARGE; then
                 echo '{"ok":false,"error":"settings payload too large"}'
             elif settings_apply_updates "$SETTINGS_FILE" <<< "$POST_DATA"; then
-                led_clear_cache 2>/dev/null
-                if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-                    kill -HUP "$(cat "$PID_FILE")" 2>/dev/null || true
+                if ugreen_priv_should_proxy; then
+                    ugreen_priv_call daemon_reload >/dev/null || true
+                else
+                    led_clear_cache 2>/dev/null
+                    if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+                        kill -HUP "$(cat "$PID_FILE")" 2>/dev/null || true
+                    fi
                 fi
                 echo '{"ok":true}'
             else
@@ -1158,6 +1273,8 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"method not allowed"}'
         elif ! [[ "$m" =~ ^(off|on|smart)$ ]]; then
             echo '{"ok":false,"error":"invalid mode"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call mode "mode=$m"
         elif ! settings_set "$SETTINGS_FILE" mode global "$m"; then
             echo '{"ok":false,"error":"failed to save mode"}'
         else
@@ -1183,6 +1300,8 @@ case "$API_PATH" in
     /remap)
         if [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call remap
         elif ! settings_set "$SETTINGS_FILE" behavior disk_map_mode auto; then
             echo '{"ok":false,"error":"failed to reset mapping mode"}'
         else
@@ -1217,11 +1336,13 @@ case "$API_PATH" in
         threshold=$(query_value threshold); threshold="${threshold:-32}"
         if [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
-        elif ! hardware_power26_controller; then
-            echo '{"ok":false,"error":"current model does not use the N76 backend"}'
         elif [[ ! "$color" =~ ^(preserve|white|orange)$ || ! "$effect" =~ ^(steady|fast|slow|network|off)$ || ! "$threshold" =~ ^[0-9]+$ ]] || \
             (( threshold < 1 || threshold > 1048576 )); then
             echo '{"ok":false,"error":"invalid power light parameters"}'
+        elif ugreen_priv_should_proxy; then
+            ugreen_priv_call power26_apply "color=$color" "effect=$effect" "threshold=$threshold"
+        elif ! hardware_power26_controller; then
+            echo '{"ok":false,"error":"current model does not use the N76 backend"}'
         elif ! ensure_led_backend || [[ "$LED_BACKEND_ACTIVE" != "cli" && "$LED_BACKEND_ACTIVE" != "n76-direct" ]]; then
             printf '{"ok":false,"error":"%s"}' "$(json_str "${LED_LAST_ERROR:-N76 backend unavailable}")"
         else
@@ -1264,7 +1385,9 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"method not allowed"}'
         elif [[ "$led" =~ ^(power|netdev[1-9]*|disk[1-9][0-9]*)$ && "$r" =~ ^[0-9]+$ && "$g" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ && "$br" =~ ^[0-9]+$ ]] && \
             (( r <= 255 && g <= 255 && b <= 255 && br <= 255 )); then
-            if led_set_color "$led" "$r" "$g" "$b" "$br"; then
+            if ugreen_priv_should_proxy; then
+                ugreen_priv_call led_set "led=$led" "r=$r" "g=$g" "b=$b" "brightness=$br"
+            elif led_set_color "$led" "$r" "$g" "$b" "$br"; then
                 printf '{"ok":true,"led":"%s"}' "$led"
             else
                 printf '{"ok":false,"error":"%s"}' "$(json_str "${LED_LAST_ERROR:-led command failed}")"
@@ -1278,7 +1401,9 @@ case "$API_PATH" in
         if [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
         elif [[ "$led" =~ ^(power|netdev[1-9]*|disk[1-9][0-9]*)$ ]]; then
-            if led_set_off "$led"; then
+            if ugreen_priv_should_proxy; then
+                ugreen_priv_call led_off "led=$led"
+            elif led_set_off "$led"; then
                 printf '{"ok":true,"led":"%s"}' "$led"
             else
                 printf '{"ok":false,"error":"%s"}' "$(json_str "${LED_LAST_ERROR:-led command failed}")"
@@ -1287,68 +1412,17 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"invalid led"}'
         fi
         ;;
-    /driver/install)
+    /driver/install|/driver/unload)
         echo '{"ok":false,"error":"kernel LED backends are disabled; use bundled ugreen_leds_cli"}'
-        exit 0
-        if [[ "$REQUEST_METHOD" != "POST" ]]; then
-            echo '{"ok":false,"error":"method not allowed"}'
-        elif [[ "$(query_value confirm)" != "install-driver" ]]; then
-            echo '{"ok":false,"error":"driver confirmation required"}'
-        else
-            daemon_was_running=false
-            DRIVER_LOG="${VAR_DIR}/log/driver.log"
-            DRIVER_OPERATION_ID="driver-install-${UGREEN_REQUEST_ID}"
-            if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-                daemon_was_running=true
-                bash "${SERVER_DIR}/led_daemon.sh" stop >/dev/null 2>&1 || true
-            fi
-            if ugreen_log_run_raw "$DRIVER_LOG" 10485760 3 "$DRIVER_OPERATION_ID" driver_install; then rc=0; else rc=$?; fi
-            if [[ $rc -eq 0 ]]; then
-                settings_set "$SETTINGS_FILE" hardware backend cli
-                $daemon_was_running && bash "${SERVER_DIR}/led_daemon.sh" start >/dev/null 2>&1 || true
-                echo '{"ok":false,"error":"kernel LED backends are disabled; use bundled ugreen_leds_cli"}'
-            else
-                if driver_module_loaded; then
-                    settings_set "$SETTINGS_FILE" hardware backend auto
-                else
-                    settings_set "$SETTINGS_FILE" hardware backend cli
-                fi
-                $daemon_was_running && bash "${SERVER_DIR}/led_daemon.sh" start >/dev/null 2>&1 || true
-                printf '{"ok":false,"error":"%s"}' "$(json_str "$(driver_error_message "$rc")")"
-            fi
-        fi
-        ;;
-    /driver/unload)
-        echo '{"ok":false,"error":"kernel LED backends are disabled; use bundled ugreen_leds_cli"}'
-        exit 0
-        if [[ "$REQUEST_METHOD" != "POST" ]]; then
-            echo '{"ok":false,"error":"method not allowed"}'
-        elif [[ "$(query_value confirm)" != "unload-driver" ]]; then
-            echo '{"ok":false,"error":"driver confirmation required"}'
-        else
-            daemon_was_running=false
-            DRIVER_LOG="${VAR_DIR}/log/driver.log"
-            DRIVER_OPERATION_ID="driver-unload-${UGREEN_REQUEST_ID}"
-            if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-                daemon_was_running=true
-                bash "${SERVER_DIR}/led_daemon.sh" stop >/dev/null 2>&1 || true
-            fi
-            if ugreen_log_run_raw "$DRIVER_LOG" 10485760 3 "$DRIVER_OPERATION_ID" driver_unload; then
-                settings_set "$SETTINGS_FILE" hardware backend cli
-                $daemon_was_running && bash "${SERVER_DIR}/led_daemon.sh" start >/dev/null 2>&1 || true
-                echo '{"ok":true,"message":"内核驱动已卸载，已切换到 CLI 后端"}'
-            else
-                rc=$?
-                settings_set "$SETTINGS_FILE" hardware backend auto
-                $daemon_was_running && bash "${SERVER_DIR}/led_daemon.sh" start >/dev/null 2>&1 || true
-                printf '{"ok":false,"error":"%s"}' "$(json_str "$(driver_error_message "$rc")")"
-            fi
-        fi
         ;;
     /daemon/start)
         if [[ "$REQUEST_METHOD" != "POST" ]]; then
             echo '{"ok":false,"error":"method not allowed"}'
             return 0
+        fi
+        if ugreen_priv_should_proxy; then
+            ugreen_priv_call daemon_start
+            return $?
         fi
         # Saving LED settings already signals a reload. Re-entering service
         # startup here would unnecessarily restore BIOS policy and fan control.
@@ -1380,6 +1454,10 @@ case "$API_PATH" in
             echo '{"ok":false,"error":"method not allowed"}'
             return 0
         fi
+        if ugreen_priv_should_proxy; then
+            ugreen_priv_call daemon_stop
+            return $?
+        fi
         daemon_rc=0
         SERVICE_CONTROL_LOG="${VAR_DIR}/log/service-control.log"
         if [[ -x "${APP_ROOT}/cmd/main" ]]; then
@@ -1403,6 +1481,7 @@ case "$API_PATH" in
 esac
 }
 
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 API_STARTED_MS=$(ugreen_log_now_ms)
 API_HANDLER_RC=0
 API_RESPONSE=""
@@ -1491,3 +1570,4 @@ echo "X-Content-Type-Options: nosniff"
 echo "X-Request-ID: $UGREEN_REQUEST_ID"
 echo ""
 printf '%s\n' "$API_RESPONSE"
+fi

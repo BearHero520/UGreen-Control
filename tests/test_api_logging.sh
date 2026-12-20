@@ -53,7 +53,7 @@ assert_contains "$response" '"ok":true'
 ! grep -Fq 'supersecret' "$LOG_FILE" || fail "settings value leaked into log"
 
 response=$(request /about/info '' GET about-info-test)
-assert_contains "$response" '"display_name":"UGREEN工具箱"'
+assert_contains "$response" '"display_name":"UG工具箱"'
 manifest_version=$(sed -n 's/^version[[:space:]]*=[[:space:]]*//p' "$ROOT/App.Native.UGreenLED/manifest" | tr -d '\r')
 assert_contains "$response" "\"version\":\"$manifest_version\""
 assert_contains "$response" '"qq_group":"1108837172"'

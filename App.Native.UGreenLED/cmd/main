@@ -1,4 +1,5 @@
 #!/bin/bash
+umask 0007
 APP_NAME="App.Native.UGreenLED"
 APP_ROOT="${TRIM_APPDEST:-/var/apps/${APP_NAME}}"
 VAR_DIR="${TRIM_PKGVAR:-${APP_ROOT}/var}"
@@ -55,6 +56,9 @@ for library in settings hardware_profile driver_manager led_api bios_control; do
         exit 1
     fi
 done
+if [[ -f "${SERVER_DIR}/lib/priv_drop.sh" ]]; then
+    source "${SERVER_DIR}/lib/priv_drop.sh" 2>/dev/null || true
+fi
 if ! settings_init "$SETTINGS_FILE"; then
     ugreen_log_error "settings.init_failed" "应用配置初始化失败" "settings_file=$SETTINGS_FILE"
 fi
@@ -71,6 +75,9 @@ recover_managed_driver() {
 case "$1" in
 start)
     mkdir -p "${VAR_DIR}/log" "$RUNTIME_DIR"
+    if declare -F ugreen_prepare_app_permissions >/dev/null; then
+        ugreen_prepare_app_permissions "$APP_ROOT" "$VAR_DIR" "$RUNTIME_DIR"
+    fi
     if ! bios_startup_restore; then
         ugreen_log_warn "bios.startup_restore_failed" "启动时恢复来电策略失败" "error=$BIOS_LAST_ERROR"
     fi
@@ -153,10 +160,57 @@ start)
     if ! bios_restore_runtime_choices; then
         ugreen_log_warn "bios.runtime_restore_failed" "恢复风扇运行设置失败" "error=$BIOS_LAST_ERROR"
     fi
+    if [[ "${UGREEN_KEEP_CONTROL_PLANE:-0}" != "1" ]]; then
+        if [[ -f "${SERVER_DIR}/priv_helper.sh" ]]; then
+            if bash "${SERVER_DIR}/priv_helper.sh" start; then
+                ugreen_log_info "priv_helper.started" "特权硬件辅助通道已启动" \
+                    "socket=${RUNTIME_DIR}/priv-helper.sock"
+            else
+                helper_rc=$?
+                ugreen_log_warn "priv_helper.start_failed" "特权硬件辅助通道启动失败" \
+                    "exit_code=$helper_rc"
+            fi
+        fi
+        if [[ -f "${SERVER_DIR}/web_server.sh" ]]; then
+            if bash "${SERVER_DIR}/web_server.sh" start; then
+                ugreen_log_info "web_server.started" "非 root Web/API 服务已启动" \
+                    "host=${UGREEN_WEB_HOST:-127.0.0.1}" "port=${UGREEN_WEB_PORT:-5088}" \
+                    "pid_file=${WEB_SERVER_PID_FILE:-${RUNTIME_DIR}/web/web-server.pid}" \
+                    "user=$(declare -F ugreen_app_user >/dev/null && ugreen_app_user || echo App.Native.UGreenLED)"
+            else
+                web_rc=$?
+                ugreen_log_error "web_server.start_failed" "非 root Web/API 服务启动失败，5088 监听未建立" \
+                    "exit_code=$web_rc" "log=${VAR_DIR}/log/web-server.log"
+            fi
+        fi
+    fi
+    if declare -F ugreen_prepare_app_permissions >/dev/null; then
+        ugreen_prepare_app_permissions "$APP_ROOT" "$VAR_DIR" "$RUNTIME_DIR"
+    fi
     exit 0
     ;;
 stop)
     ugreen_log_info "service.stop_requested" "收到应用停止请求"
+    if [[ "${UGREEN_KEEP_CONTROL_PLANE:-0}" != "1" ]]; then
+        if [[ -f "${SERVER_DIR}/web_server.sh" ]]; then
+            if web_output=$(bash "${SERVER_DIR}/web_server.sh" stop 2>&1); then
+                ugreen_log_debug "web_server.stopped" "非 root Web/API 服务已停止" "output=$web_output"
+            else
+                web_rc=$?
+                ugreen_log_debug "web_server.stop_skipped" "非 root Web/API 服务未运行或停止失败" \
+                    "exit_code=$web_rc" "output=$web_output"
+            fi
+        fi
+        if [[ -f "${SERVER_DIR}/priv_helper.sh" ]]; then
+            if helper_output=$(bash "${SERVER_DIR}/priv_helper.sh" stop 2>&1); then
+                ugreen_log_debug "priv_helper.stopped" "特权硬件辅助通道已停止" "output=$helper_output"
+            else
+                helper_rc=$?
+                ugreen_log_debug "priv_helper.stop_skipped" "特权硬件辅助通道未运行或停止失败" \
+                    "exit_code=$helper_rc" "output=$helper_output"
+            fi
+        fi
+    fi
     if daemon_output=$(bash "${SERVER_DIR}/led_daemon.sh" stop 2>&1); then
         ugreen_log_info "daemon.stopped" "LED 守护进程已停止" "output=$daemon_output"
     else
@@ -174,23 +228,33 @@ stop)
     if ! bios_startup_restore; then
         ugreen_log_warn "bios.startup_restore_failed" "停止服务时恢复来电策略失败" "error=$BIOS_LAST_ERROR"
     fi
-    # 清理由旧版本自动启动的独立 5088 API；Web 管理页实际使用 fnOS CGI。
-    if legacy_output=$(bash "${SERVER_DIR}/http_api.sh" stop 2>&1); then
-        ugreen_log_debug "legacy_api.stopped" "旧版 5088 API 清理完成" "output=$legacy_output"
-    else
-        legacy_rc=$?
-        ugreen_log_debug "legacy_api.stop_skipped" "旧版 5088 API 未运行或清理失败" "exit_code=$legacy_rc" "output=$legacy_output"
-    fi
+    # 清理旧版本可能残留的 5088 http_api PID 文件。
+    for legacy_pid_file in "${RUNTIME_DIR}/http_api.pid" "${VAR_DIR}/http_api.pid"; do
+        if [[ -f "$legacy_pid_file" ]]; then
+            legacy_pid=$(cat "$legacy_pid_file" 2>/dev/null || true)
+            [[ "$legacy_pid" =~ ^[0-9]+$ ]] && kill "$legacy_pid" 2>/dev/null || true
+            rm -f "$legacy_pid_file" 2>/dev/null || true
+        fi
+    done
     exit 0
     ;;
 status)
+    led_ok=false
+    web_ok=false
     if bash "${SERVER_DIR}/led_daemon.sh" status 2>/dev/null; then
-        ugreen_log_debug "service.status" "LED 守护进程正在运行" "status=running"
+        led_ok=true
+    fi
+    if [[ -f "${SERVER_DIR}/web_server.sh" ]] && bash "${SERVER_DIR}/web_server.sh" status 2>/dev/null; then
+        web_ok=true
+    fi
+    if [[ "$led_ok" == "true" || "$web_ok" == "true" ]]; then
+        ugreen_log_debug "service.status" "应用服务正在运行" "status=running" \
+            "led_daemon=$led_ok" "web_server=$web_ok"
         exit 0
     else
-        status_rc=$?
-        ugreen_log_debug "service.status" "LED 守护进程未运行" "status=stopped" "exit_code=$status_rc"
-        exit "$status_rc"
+        ugreen_log_debug "service.status" "应用服务未运行" "status=stopped" \
+            "led_daemon=$led_ok" "web_server=$web_ok"
+        exit 3
     fi
     ;;
 *)

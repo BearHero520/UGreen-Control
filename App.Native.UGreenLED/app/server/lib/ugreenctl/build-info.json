@@ -1,12 +1,12 @@
 {
   "branch": "Almighty",
-  "revision": "local-source-sha256:cc8cae1bd011a9e559fbdbdceac5059a529961ee066d05f5959b03e4d6027a51",
-  "release_tag": "local-nvme-composite-led-readback-20261209",
-  "archive_sha256": "6140759ea141c6b9b9c84bfb5a967bdfa2afab695c1d74cda49b19297dcf3225",
+  "revision": "local-source-sha256:011639e04321b4abcd2252883bd82f9fb6962ada365ee326a62be049bd77413e",
+  "release_tag": "local-addin-sata-topology-20261216",
+  "archive_sha256": "e70c552685b57b1447c22794d4ac5dca2cdf6d052407be9b999e6a53267850cc",
   "architecture": "x86_64",
   "status": "experimental-local-dxp4800gt-fnos",
   "files": {
-    "ugreenctl": "3b69c5f364b70d747031361246e7dd9b95e81d10042fab978260dd0357e1b1a9",
+    "ugreenctl": "b297d5972ebb5407707c2e5ebb5f810ed26aeb37e4858ac06a7ebb616403c4a0",
     "ugreenctl-fand": "215d50164ea571509195bee9e03b938a2c45f65131e041468b5d62036bc97cfd",
     "ugreen_leds_cli": "d1ac3cfc5299dd69fca1c92aaa3c2afb6263f35d56cfb85d8cdf5eed31b62e6e",
     "ugreenctl-ledd": "1cecbbabba72aaf132e0e6f0c9e4037dd3fd4688a5b4b5a875682aae34b2622f",
@@ -27,5 +27,5 @@
   "base_revision": "aff7991ee58709ad34b5afbc2787f0d21300368d",
   "repository": "BearHero520/UGREEN-NAS-Hardware",
   "source_type": "application-local-artifact",
-  "artifact_path": ".work-almighty-release/dxp4800gt/release-nvme-led-20261209"
+  "artifact_path": ".work-almighty-release/dxp4800gt/release-addin-sata-20261216"
 }

@@ -124,7 +124,7 @@ class PreviewApiTests(unittest.TestCase):
     def test_about_info_and_readme_use_manifest_and_repository_readme(self) -> None:
         status, payload, _ = self.request("GET", "/about/info")
         self.assertEqual(status, 200)
-        self.assertEqual(payload["display_name"], "UGREEN工具箱")
+        self.assertEqual(payload["display_name"], "UG工具箱")
         self.assertEqual(payload["version"], preview.CURRENT_VERSION)
         self.assertEqual(payload["qq_group"], "1108837172")
 

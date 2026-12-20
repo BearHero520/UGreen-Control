@@ -462,10 +462,10 @@ export function App() {
       <aside className="pro-rail" aria-label="主导航">
         <div className="pro-brand">
           <div className="pro-brand-logo-wrap">
-            <img src="./images/logo.png?v=2.1.0-toolbox" alt="UGREEN工具箱" className="pro-brand-logo" />
+            <img src="./images/logo.png?v=4.0.4-ug" alt="UG工具箱" className="pro-brand-logo" />
           </div>
           <div className="pro-brand-text">
-            <strong>UGREEN工具箱</strong>
+            <strong>UG工具箱</strong>
             <span>BearHero · fnOS</span>
           </div>
         </div>
@@ -599,7 +599,7 @@ export function App() {
                 <Dialog.Portal>
                   <Dialog.Backdrop className="pro-dialog-backdrop" />
                   <Dialog.Popup className="pro-dialog-popup">
-                    <Dialog.Title>UGREEN工具箱</Dialog.Title>
+                    <Dialog.Title>UG工具箱</Dialog.Title>
                     <Dialog.Description>
                       所有灯光控制均经由 CGI API 转交应用内置 ugreen_leds_cli 执行；BIOS 风扇与电源控制严格由 UGREEN-NAS-Hardware 受保护后端完成，界面绝不绕过硬件安全保护。
                     </Dialog.Description>

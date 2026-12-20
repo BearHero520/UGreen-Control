@@ -83,7 +83,7 @@ test('parseConfigImportText supports raw settings.conf INI and filters unsafe/in
 test('parseConfigImportText rejects invalid schema or malformed payloads and merges custom presets by name', () => {
   assert.throws(() => parseConfigImportText(''), /为空/);
   assert.throws(() => parseConfigImportText('{bad json'), /JSON/);
-  assert.throws(() => parseConfigImportText('{"schema":"other","settings":{}}'), /UGREEN工具箱/);
+  assert.throws(() => parseConfigImportText('{"schema":"other","settings":{}}'), /UG工具箱/);
 
   const merged = mergeCustomLightingPresets(
     [{ id: '1', name: 'A', dots: ['#409eff', '#22d3ee', '#337ecc'], ini: { disk_colors: { active: '0 255 0' } } }],

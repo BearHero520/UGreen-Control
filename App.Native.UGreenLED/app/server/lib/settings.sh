@@ -113,6 +113,7 @@ settings_init() {
             _settings_log_error "settings.create_failed" "无法创建默认配置文件" "settings_file=$f"
             return 1
         fi
+        chmod 0660 "$f" 2>/dev/null || true
         _settings_log_info "settings.created" "已创建默认应用配置" "settings_file=$f"
     fi
 }
@@ -246,6 +247,7 @@ settings_set() {
         fi
         echo "${key}=${value}" >> "$tmp"
     fi
+    chmod 0660 "$tmp" 2>/dev/null || true
     if ! mv "$tmp" "$f"; then
         rm -f "$tmp" 2>/dev/null || true
         _settings_log_error "settings.replace_failed" "无法原子替换应用配置" \
@@ -294,6 +296,7 @@ settings_apply_updates() {
         fi
     done
 
+    chmod 0660 "$tmp" 2>/dev/null || true
     if ! mv "$tmp" "$f"; then
         rm -f "$tmp" 2>/dev/null || true
         _settings_log_error "settings.batch_replace_failed" "无法保存批量配置更新" \

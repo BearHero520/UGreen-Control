@@ -268,7 +268,7 @@ export function parseConfigImportText(rawText: string): ParsedConfigImport {
     }
     const obj = parsed as Record<string, unknown>;
     if (obj.schema !== undefined && obj.schema !== 'ugreen-toolbox-config') {
-      throw new Error('该文件不是 UGREEN工具箱 导出的配置文件');
+      throw new Error('该文件不是 UG工具箱 导出的配置文件');
     }
     if (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) {
       rawSettings = obj.settings as Record<string, unknown>;

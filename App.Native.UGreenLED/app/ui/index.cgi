@@ -7,6 +7,18 @@ SERVER_DIR=""
 for d in "${APP_ROOT}/server" "${APP_ROOT}/target/server"; do
     [[ -f "${d}/lib/logging.sh" ]] && SERVER_DIR="$d" && break
 done
+
+# Drop from root to the dedicated non-root application user before serving any
+# static UI assets or writing logs.
+if [[ "${BASH_SOURCE[0]}" == "$0" && "$(id -u 2>/dev/null || echo 1)" -eq 0 && "${UGREEN_DISABLE_PRIV_DROP:-0}" != "1" ]]; then
+    if [[ -n "$SERVER_DIR" && -f "${SERVER_DIR}/lib/priv_drop.sh" ]]; then
+        source "${SERVER_DIR}/lib/priv_drop.sh" 2>/dev/null || true
+        if declare -F ugreen_exec_as_app_user >/dev/null; then
+            ugreen_exec_as_app_user /bin/bash "$0" "$@"
+        fi
+    fi
+fi
+
 LOG_DIR="${VAR_DIR}/log"
 UGREEN_LOG_COMPONENT="static"
 UGREEN_LOG_FILE="${LOG_DIR}/app.log"
@@ -33,12 +45,12 @@ else
         event="${event//[^a-zA-Z0-9_.:-]/_}"
         for item in "$@"; do context+=" $(_ugreen_static_fallback_sanitize "$item")"; done
         mkdir -p "$LOG_DIR" 2>/dev/null || return 0
-        chmod 0750 "$LOG_DIR" 2>/dev/null || true
+        chmod u=rwx,g=rwx,o= "$LOG_DIR" 2>/dev/null || true
         printf '[%s] [%s] [static] [pid=%s] [request=%s] [event=%s] [source=index.cgi:fallback:0] msg="%s"%s\n' \
             "$(date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || echo unknown-time)" "$level" "${BASHPID:-$$}" \
             "$(_ugreen_static_fallback_sanitize "${UGREEN_REQUEST_ID:-unassigned}")" "$event" \
             "$(_ugreen_static_fallback_sanitize "$message")" "$context" >> "$UGREEN_LOG_FILE" 2>/dev/null || true
-        chmod 0640 "$UGREEN_LOG_FILE" 2>/dev/null || true
+        chmod 0660 "$UGREEN_LOG_FILE" 2>/dev/null || true
         return 0
     }
     ugreen_log_make_request_id() { printf 'static-%s-%s\n' "$(date +%s 2>/dev/null || echo 0)" "${BASHPID:-$$}"; }
@@ -68,8 +80,8 @@ case "$URI_NO_QUERY" in
 esac
 [[ -z "$REL_PATH" || "$REL_PATH" == "/" ]] && REL_PATH="/index.html"
 TARGET_FILE="${BASE_PATH}${REL_PATH}"
-if echo "$TARGET_FILE" | grep -q '\.\.'; then
-    ugreen_log_warn "static.invalid_path" "拒绝包含上级目录的静态资源请求" "path=$REL_PATH"
+if [[ "$TARGET_FILE" == *".."* || -L "$TARGET_FILE" ]]; then
+    ugreen_log_warn "static.invalid_path" "拒绝包含上级目录或符号链接的静态资源请求" "path=$REL_PATH"
     echo "Status: 400 Bad Request"
     echo "Content-Type: text/plain; charset=utf-8"
     echo "X-Request-ID: $UGREEN_REQUEST_ID"

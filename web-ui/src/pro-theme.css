@@ -114,6 +114,7 @@ html, body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  overflow-x: clip;
   background-color: var(--bg-canvas);
   background-image: var(--bg-canvas-accent);
   background-attachment: fixed;
@@ -2200,6 +2201,8 @@ a:focus-visible {
 .disk-led-dot {
   width: 10px;
   height: 10px;
+  flex-shrink: 0;
+  aspect-ratio: 1;
   border-radius: 50%;
 }
 
@@ -2590,12 +2593,32 @@ a:focus-visible {
   gap: 10px;
 }
 
+.blink-tier-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.blink-tier-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 .blink-demo-orb {
-  width: 22px;
-  height: 22px;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  flex: 0 0 16px;
+  aspect-ratio: 1;
   border-radius: 50%;
   background: var(--el-primary);
-  box-shadow: 0 0 18px var(--el-primary);
+  box-shadow: 0 0 10px rgba(64, 158, 255, 0.7);
 }
 
 /* ==========================================================================
@@ -3246,25 +3269,232 @@ a:focus-visible {
 }
 
 .readme-document {
-  max-height: 560px;
-  overflow: auto;
+  max-height: 640px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   padding: 20px 22px;
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   color: var(--text-regular);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 1.75;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.readme-document > :first-child {
+  margin-top: 0;
+}
+
+.readme-document > :last-child {
+  margin-bottom: 0;
+}
+
+.readme-anchor {
+  display: block;
+  height: 0;
+  scroll-margin-top: 20px;
+}
+
+.readme-center {
+  text-align: center;
+  margin: 12px 0 18px;
+}
+
+.readme-center ul,
+.readme-center ol {
+  text-align: left;
+}
+
+.readme-center .readme-badges {
+  justify-content: center;
+}
+
+.readme-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.readme-badge-link {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+  text-decoration: none;
+}
+
+.readme-badge {
+  display: inline-block;
+  height: 22px;
+  width: auto;
+  max-width: 100%;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.readme-img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  margin: 6px 0;
+  vertical-align: middle;
 }
 
 .readme-document h1,
 .readme-document h2,
-.readme-document h3 {
+.readme-document h3,
+.readme-document h4 {
   color: var(--text-primary);
+  line-height: 1.35;
+  margin: 1.25em 0 0.55em;
+}
+
+.readme-document h1 {
+  font-size: 1.5em;
+}
+
+.readme-document h2 {
+  font-size: 1.25em;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.readme-document h3 {
+  font-size: 1.08em;
+}
+
+.readme-document p {
+  margin: 0.7em 0;
+}
+
+.readme-document hr {
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+  margin: 18px 0;
+}
+
+.readme-document ul,
+.readme-document ol {
+  margin: 0.65em 0;
+  padding-left: 1.45em;
+}
+
+.readme-document li {
+  margin: 0.3em 0;
+}
+
+.readme-document li.readme-li-indent-1 {
+  margin-left: 1.25em;
+  list-style-type: circle;
+}
+
+.readme-document li.readme-li-indent-2 {
+  margin-left: 2.5em;
+  list-style-type: square;
 }
 
 .readme-document a {
   color: var(--el-primary);
+  text-decoration: none;
+}
+
+.readme-document a:hover {
+  text-decoration: underline;
+}
+
+.readme-document sub {
+  color: var(--text-secondary);
+  font-size: 0.85em;
+}
+
+.readme-document blockquote {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--border-primary);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--bg-input);
+  color: var(--text-regular);
+}
+
+.readme-document blockquote > :first-child {
+  margin-top: 0;
+}
+
+.readme-document blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.readme-document blockquote.readme-alert {
+  padding: 12px 14px;
+}
+
+.readme-alert-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 12.5px;
+  margin-bottom: 6px;
+  color: var(--el-primary-light-3);
+}
+
+.readme-document blockquote.readme-alert.is-important {
+  border-left-color: var(--el-primary);
+  background: var(--el-primary-soft);
+}
+
+.readme-document blockquote.readme-alert.is-tip {
+  border-left-color: var(--el-success);
+  background: var(--el-success-soft);
+}
+
+.readme-document blockquote.readme-alert.is-tip .readme-alert-title {
+  color: var(--el-success);
+}
+
+.readme-document blockquote.readme-alert.is-warning {
+  border-left-color: var(--el-warning);
+  background: var(--el-warning-soft);
+}
+
+.readme-document blockquote.readme-alert.is-warning .readme-alert-title {
+  color: var(--el-warning);
+}
+
+.readme-document blockquote.readme-alert.is-caution {
+  border-left-color: var(--el-danger);
+  background: var(--el-danger-soft);
+}
+
+.readme-document blockquote.readme-alert.is-caution .readme-alert-title {
+  color: var(--el-danger);
+}
+
+.readme-details {
+  margin: 12px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-input);
+  overflow: hidden;
+}
+
+.readme-details summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  user-select: none;
+}
+
+.readme-details-body {
+  padding: 4px 14px 12px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .readme-document code {
@@ -3272,31 +3502,50 @@ a:focus-visible {
   border-radius: 6px;
   background: var(--bg-input);
   font-family: var(--font-mono);
-  font-size: 0.9em;
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
 }
 
 .readme-document pre {
-  padding: 14px;
+  padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--bg-code);
   color: #dce9fa;
-  overflow: auto;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.readme-document pre code {
+  padding: 0;
+  background: transparent;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .readme-table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin: 12px 0;
+  max-width: 100%;
 }
 
 .readme-document table {
   width: 100%;
   border-collapse: collapse;
+  font-size: 12.5px;
 }
 
 .readme-document th,
 .readme-document td {
   padding: 8px 10px;
   border: 1px solid var(--border-subtle);
+  vertical-align: top;
+}
+
+.readme-document th {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-weight: 650;
 }
 
 /* Mobile Bottom App Tab Bar (hidden on desktop & tablet) */
@@ -3317,6 +3566,10 @@ a:focus-visible {
 
 /* Tablet Landscape & Portrait (768px – 1120px) */
 @media (max-width: 1120px) {
+  html, body {
+    background-attachment: scroll;
+  }
+
   .pro-shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -3415,6 +3668,22 @@ a:focus-visible {
 
 /* Mobile Phone Adaptation (<= 767px) */
 @media (max-width: 767px) {
+  html {
+    scrollbar-gutter: auto;
+  }
+
+  html, body {
+    background-attachment: scroll;
+    overflow-x: clip;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: auto;
+  }
+
+  .pro-shell,
+  .pro-main {
+    overflow-x: clip;
+  }
+
   /* Hide horizontal rail; mobile uses compact topbar + native bottom tab bar */
   .pro-rail {
     display: none;
@@ -3423,6 +3692,44 @@ a:focus-visible {
   .pro-main {
     padding: 12px 12px calc(86px + env(safe-area-inset-bottom));
     gap: 14px;
+  }
+
+  /* Remove nested scroll traps & heavy per-card backdrop blur on mobile WebViews */
+  .pro-card,
+  .pro-topbar {
+    background: var(--bg-surface-solid);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .readme-document {
+    max-height: none;
+    overflow: visible;
+    padding: 14px 12px;
+    font-size: 13px;
+  }
+
+  .readme-document h1 {
+    font-size: 1.32em;
+  }
+
+  .readme-document h2 {
+    font-size: 1.15em;
+  }
+
+  .readme-document table {
+    font-size: 12px;
+  }
+
+  .pro-log-box {
+    max-height: 360px;
+    overscroll-behavior: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .echarts-fan-canvas,
+  .echarts-fan-canvas canvas {
+    touch-action: pan-y;
   }
 
   .pro-view {
@@ -3685,9 +3992,24 @@ a:focus-visible {
 
   .blink-tier-card {
     flex-direction: row;
+    align-items: center;
     text-align: left;
     justify-content: flex-start;
+    gap: 12px;
     padding: 12px 14px;
+  }
+
+  .blink-tier-copy {
+    flex: 1;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .blink-tier-head {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
   }
 
   .threshold-box {
