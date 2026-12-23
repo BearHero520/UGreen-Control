@@ -20,6 +20,7 @@ mkdir -p "$PLUGINS"
 : > "$PLUGINS/dxp6800pro.so"
 : > "$PLUGINS/dxp6800plus.so"
 : > "$PLUGINS/dxp6800.so"
+: > "$PLUGINS/dxp8800.so"
 : > "$PLUGINS/dxp8800pro.so"
 : > "$PLUGINS/dxp4800gt.so"
 cat > "$BIN" <<'EOF'
@@ -31,7 +32,7 @@ case " $* " in
   *" info "*)
     if [ "$UGREEN_PRODUCT_NAME" = 'DX4600' ]; then
       echo 'model: dx4600 (UGREEN DX4600 / DX4600+ / DX4600 Pro (firmware-reversed))'
-    elif [ "$UGREEN_PRODUCT_NAME" = 'DXP6800 Pro' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP6800' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP8800 Pro' ]; then
+    elif [ "$UGREEN_PRODUCT_NAME" = 'DXP6800 Pro' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP6800' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP8800' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP8800 Pro' ]; then
       echo 'model: dxp6800pro (DXP6800 Pro (firmware-reversed))'
     elif [ "$UGREEN_PRODUCT_NAME" = 'DXP4800' ]; then
       echo 'model: dxp4800 (UGREEN DXP4800 (firmware-reversed))'
@@ -42,7 +43,7 @@ case " $* " in
   *" fan status "*)
     if [ "$UGREEN_PRODUCT_NAME" = 'DX4600' ]; then
       echo 'fan sys: pwm=64 mode=manual tach=750 rpm=900'
-    elif [ "$UGREEN_PRODUCT_NAME" = 'DXP6800 Pro' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP6800' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP8800 Pro' ]; then
+    elif [ "$UGREEN_PRODUCT_NAME" = 'DXP6800 Pro' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP6800' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP8800' ] || [ "$UGREEN_PRODUCT_NAME" = 'DXP8800 Pro' ]; then
       printf '%s\n' \
         'fan cpu: pwm=120 mode=manual tach=675 rpm=1000' \
         'fan sys1: pwm=88 mode=manual tach=750 rpm=900' \
@@ -301,6 +302,34 @@ json=$(request /bios/startup 'policy=last&confirm=firmware-reversed' POST)
 assert_contains "$json" '"ok":true'
 grep -Fq ' <--force> <--apply> <power> <startup> <set> <restore>' "$CALLS" || fail "DXP8800 Pro startup write did not use --force --apply"
 
+export UGREEN_PRODUCT_NAME="DXP8800"
+json=$(request /bios/status)
+assert_contains "$json" '"model":"dxp8800"'
+assert_contains "$json" '"cpu_rpm":1000'
+assert_contains "$json" '"sys_rpm":900'
+assert_contains "$json" '"sys2_rpm":1500'
+assert_contains "$json" '"write_confirmation_required":true'
+assert_contains "$json" '"write_confirmation_acknowledged":false'
+
+: > "$CALLS"
+json=$(request /bios/fan 'channel=sys&pwm=120' POST)
+assert_contains "$json" '"ok":false'
+assert_contains "$json" '固件逆向风扇写入需要先确认风险'
+[[ ! -s "$CALLS" ]] || fail "unconfirmed DXP8800 PWM reached ugreenctl"
+
+json=$(request /bios/fan 'channel=sys&pwm=120&confirm=firmware-reversed' POST)
+assert_contains "$json" '"ok":true'
+grep -Fq ' <--force> <--apply> <fan> <set> <sys> <120>' "$CALLS" || fail "DXP8800 paired fan write did not use --force --apply"
+
+: > "$CALLS"
+json=$(request /bios/fan 'channel=sys1&pwm=120&confirm=firmware-reversed' POST)
+assert_contains "$json" '"ok":false'
+[[ ! -s "$CALLS" ]] || fail "DXP8800 individual system fan write reached ugreenctl"
+
+json=$(request /bios/startup 'policy=last&confirm=firmware-reversed' POST)
+assert_contains "$json" '"ok":true'
+grep -Fq ' <--force> <--apply> <power> <startup> <set> <restore>' "$CALLS" || fail "DXP8800 startup write did not use --force --apply"
+
 export UGREEN_PRODUCT_NAME="DXP6800"
 json=$(request /bios/status)
 assert_contains "$json" '"model":"dxp6800"'
@@ -344,7 +373,7 @@ grep -Fq ' <--force> <--apply> <power> <startup> <set> <restore>' "$CALLS" || fa
 # All currently supported exact products use the same persistent API contract.
 for UGREEN_PRODUCT_NAME in 'DX4600' 'DX4600+' 'DX4600 Pro' 'DXP4800' \
     'DXP4800 Plus' 'UGREEN DXP4800 Plus' 'DXP4800 Pro' 'UGREEN DXP4800 Pro' \
-    'DXP4800S' 'DXP480T Plus' 'UGREEN DXP480T Plus' 'DXP6800 Plus' 'DXP6800 Pro' 'DXP6800'; do
+    'DXP4800S' 'DXP480T Plus' 'UGREEN DXP480T Plus' 'DXP6800 Plus' 'DXP6800 Pro' 'DXP6800' 'DXP8800' 'DXP8800 Pro'; do
     : > "$CALLS"
     json=$(request /bios/startup 'policy=off&confirm=firmware-reversed' POST)
     assert_json "$json"

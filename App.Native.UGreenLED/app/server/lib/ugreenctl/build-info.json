@@ -1,13 +1,13 @@
 {
   "branch": "Almighty",
-  "revision": "local-source-sha256:011639e04321b4abcd2252883bd82f9fb6962ada365ee326a62be049bd77413e",
-  "release_tag": "local-addin-sata-topology-20261216",
-  "archive_sha256": "e70c552685b57b1447c22794d4ac5dca2cdf6d052407be9b999e6a53267850cc",
+  "revision": "local-source-sha256:74242454f88fbbc45196f89ec1404fc35ceaef56ee25132f58339ee95a6092ee",
+  "release_tag": "local-dxp8800-20261222",
+  "archive_sha256": "5ec13e687975b97447d1475ad5809f627672d89629136c33af57b91f93272473",
   "architecture": "x86_64",
-  "status": "experimental-local-dxp4800gt-fnos",
+  "status": "experimental-local-dxp8800",
   "files": {
-    "ugreenctl": "b297d5972ebb5407707c2e5ebb5f810ed26aeb37e4858ac06a7ebb616403c4a0",
-    "ugreenctl-fand": "215d50164ea571509195bee9e03b938a2c45f65131e041468b5d62036bc97cfd",
+    "ugreenctl": "7b4f1edce686f833651ea247bea40d96133f675d767332276c24936fd564d265",
+    "ugreenctl-fand": "b3ebbb995f26bbc7e9ac39fd9bd42fc9b63636d9fc5bac2dc1721ddf22fe6523",
     "ugreen_leds_cli": "d1ac3cfc5299dd69fca1c92aaa3c2afb6263f35d56cfb85d8cdf5eed31b62e6e",
     "ugreenctl-ledd": "1cecbbabba72aaf132e0e6f0c9e4037dd3fd4688a5b4b5a875682aae34b2622f",
     "models/dx4600.so": "34ff5fc705cf3d9156918bb4a775ae99b764b9404de90534ff958257e02535d3",
@@ -19,6 +19,7 @@
     "models/dxp6800pro.so": "87c6bfb7c426905e8a3e71264e5504ae429ff602a0a02a631f096c38d33ca933",
     "models/dxp6800plus.so": "d86635aff5b1a38ca79c63f64de0a2607609bdfc181945cf46c451a174e0cf62",
     "models/dxp6800.so": "bb2d604e4d9961ad9fcc64e5603f55754d975c86a16f95e5e4f98e0ea6d08ebc",
+    "models/dxp8800.so": "6f99fb9c70554ed72784b7ba1ec52a936984e30ac2b758994101a7dd0a2fbc39",
     "models/dxp8800plus.so": "cd230c6da5a103881b30cc2bf4669176a78b39f858a868c25cfdbf641b0bf6e5",
     "models/dxp8800pro.so": "98d13b51995c0bf7e14f77da2f0fa6f3623ace94f09e6e3073283b282f6b63bf",
     "models/dxp4800gt.so": "658cfb53fcdbbe25f0095dfeb6e919fffc13af31da2e27f0a57f1b6e6eece6e2",
@@ -27,5 +28,5 @@
   "base_revision": "aff7991ee58709ad34b5afbc2787f0d21300368d",
   "repository": "BearHero520/UGREEN-NAS-Hardware",
   "source_type": "application-local-artifact",
-  "artifact_path": ".work-almighty-release/dxp4800gt/release-addin-sata-20261216"
+  "artifact_path": ".work-almighty-release/dxp8800/release"
 }

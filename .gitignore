@@ -53,6 +53,7 @@ __pycache__/
 !/scripts/hardware-release.json
 !/scripts/build_led_compat.py
 !/scripts/prepare_dxp2800.py
+!/scripts/prepare_dxp8800.py
 !/scripts/prepare_dxp8800pro.py
 !/scripts/prepare_idx6012.py
 !/scripts/prepare_dxp4800gt.py

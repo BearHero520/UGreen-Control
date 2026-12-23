@@ -35,6 +35,7 @@ and linearly interpolates between them; it never writes a stop/zero PWM.
 | DXP4800S | `stock-4800s` | 50 / 55 / 75 / 80 / 90 | 40 / 45 / 50 / 55 / 70 | 45 / 50 / 60 / 65 / 70 | 64 / 128 / 204 / 255 | same channel |
 | DXP4800 Plus / Pro | `stock-4800plus` | 42 / 50 / 70 / 78 / 90 | 30 / 40 / 46 / 52 / 55 | 50 / 55 / 60 / 65 / 70 | 65 / 125 / 200 / 235 | 60 / 125 / 205 / 230 |
 | DXP480T Plus | `stock-480tplus` | 25 / 55 / 75 / 85 / 95 | disabled (0 / 0 / 0 / 0 / 0) | 40 / 50 / 60 / 70 / 80 | 55 / 90 / 110 / 128 | 70 / 130 / 150 / 200 |
+| DXP8800 (recovered UGOS 1.17 defaults) | `stock-8800` | 25 / 38 / 55 / 75 / 90 | 30 / 35 / 43 / 48 / 55 | 45 / 50 / 60 / 65 / 70 | 64 / 130 / 210 / 230 | 70 / 130 / 210 / 230 |
 | DXP8800 Pro (recovered UGOS 1.17 defaults) | `stock-8800pro` | 25 / 38 / 55 / 75 / 90 | 30 / 35 / 43 / 48 / 55 | 45 / 50 / 60 / 65 / 70 | 64 / 130 / 210 / 230 | 70 / 130 / 210 / 230 |
 | DXP6800 Pro | `stock-6800pro` | 25 / 38 / 55 / 75 / 90 | 30 / 35 / 43 / 48 / 55 | 45 / 50 / 60 / 65 / 70 | 64 / 130 / 210 / 230 | 80 / 130 / 210 / 230 |
 | DXP6800 Plus (Pro parameters, user-selected) | `stock-6800plus` | 25 / 38 / 55 / 75 / 90 | 30 / 35 / 43 / 48 / 55 | 45 / 50 / 60 / 65 / 70 | 64 / 130 / 210 / 230 | 80 / 130 / 210 / 230 |
@@ -79,6 +80,9 @@ minimum_pwm=64                 # 40..255, custom mode
 failsafe_pwm=255
 require_storage_sensor=false
 allow_unvalidated_writes=false
+failure_threshold=3            # consecutive failed cycles, 1..1000
+beep_on_failure=false          # optional PC-speaker alarm
+beep_repeat_seconds=60         # minimum interval between attempts, 1..86400
 cpu=50,55,75,80,90             # custom mode
 hdd=40,45,50,55,70             # custom mode
 ssd=45,50,60,65,70             # custom mode
@@ -93,6 +97,15 @@ CPU temperature is mandatory; if it is unavailable, or storage is required
 but both storage sources are unavailable, the daemon writes the configured
 failsafe PWM (255 by default). A lower PWM must remain the desired value for
 `downshift_delay_seconds` before it is written, preventing rapid fan hunting.
+
+In continuous operation, the enabled alarm sounds one 100 ms tone after the
+configured number of consecutive cycles with a temperature or PWM-write error.
+A successful cycle resets the count. Attempts, including failed attempts, are rate-limited using
+monotonic time in memory; restarting the daemon resets the limit. The speaker
+requires a writable `/dev/input/by-path/platform-pcspkr-event-spkr` and may not
+be available on every system. Alarm errors do not stop fan control. The tone
+adds up to 100 ms of intentional delay, and device I/O is not time-bounded.
+The alarm does not detect fan failures that the existing control loop cannot see.
 
 ## Runtime inputs and state output
 
@@ -146,10 +159,10 @@ and PWM points reconfirm `stock-4800s` unchanged. See [firmware evidence](DXP480
 
 On 2026-10-28 the user authorized using Plus/Pro curves when the native curve is missing. Exact DXP6800 uses the independent `stock-6800` compatibility preset with the same Pro points and CPU floor as Plus. This is a user-selected compatibility policy, not a recovered DXP6800 factory curve; model routing, ownership guards, safe minimum and temperature-loss failsafe remain unchanged.
 
-DXP8800 Pro uses the independently recovered `dxp8800.conf` (UGOS 1.17):
+DXP8800 (`stock-8800`) and DXP8800 Pro (`stock-8800pro`) use the independently recovered `dxp8800.conf` (UGOS 1.17):
 CPU floor 65 C / PWM 135 to 90 C / PWM 210. The 1.20 daemon confirms the
 8800 config route; unchanged 1.20 defaults and physical validation are not claimed.
-See `DXP8800_PRO_AUDIT.zh-CN.md`.
+See `DXP8800_SUPPORT.zh-CN.md` and `DXP8800_PRO_AUDIT.zh-CN.md`.
 
 
 ## DXP4800 GT 八点自动温控（v3.1.3 应用接入）

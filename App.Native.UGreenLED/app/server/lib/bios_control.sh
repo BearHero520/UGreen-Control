@@ -125,6 +125,7 @@ bios_detected_profile() {
         "DXP6800") echo "dxp6800" ;;
         "DXP6800 Plus") echo "dxp6800plus" ;;
         "DXP6800 Pro") echo "dxp6800pro" ;;
+        "DXP8800") echo "dxp8800" ;;
         "DXP8800 Pro") echo "dxp8800pro" ;;
         "iDX6012"|"Default string")
             default_server=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || true)
@@ -145,7 +146,7 @@ bios_detected_profile() {
 
 bios_supported_model() {
     case "$(bios_detected_profile)" in
-        idx6012|dxp2800|dx4600|dxp4800|dxp4800_plus|dxp4800_pro|dxp4800s|dxp480t_plus|dxp6800|dxp6800pro|dxp6800plus|dxp8800pro|dxp4800gt) return 0 ;;
+        idx6012|dxp2800|dx4600|dxp4800|dxp4800_plus|dxp4800_pro|dxp4800s|dxp480t_plus|dxp6800|dxp6800pro|dxp6800plus|dxp8800|dxp8800pro|dxp4800gt) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -185,7 +186,7 @@ bios_write_confirmation_required() {
     case "$(bios_detected_profile)" in
         # These models retain firmware-reversed writes requiring acknowledgement.
         dxp2800|idx6012) return 0 ;;
-        dx4600|dxp4800|dxp4800_plus|dxp4800_pro|dxp4800s|dxp480t_plus|dxp6800|dxp6800pro|dxp6800plus|dxp8800pro|dxp4800gt) return 0 ;;
+        dx4600|dxp4800|dxp4800_plus|dxp4800_pro|dxp4800s|dxp480t_plus|dxp6800|dxp6800pro|dxp6800plus|dxp8800|dxp8800pro|dxp4800gt) return 0 ;;
     esac
     bios_direct_fan_fallback_active
 }
@@ -221,6 +222,7 @@ bios_ugreenctl_plugin_dir() {
         [[ -n "$candidate" && -r "$candidate/dx4600.so" && -r "$candidate/dxp4800.so" && -r "$candidate/dxp4800plus.so" && -r "$candidate/dxp4800s.so" && -r "$candidate/dxp480tplus.so" && -r "$candidate/dxp6800pro.so" ]] && {
             if [[ "$(bios_detected_profile)" == "dxp6800" && ! -r "$candidate/dxp6800.so" ]]; then continue; fi
             if [[ "$(bios_detected_profile)" == "dxp6800plus" && ! -r "$candidate/dxp6800plus.so" ]]; then continue; fi
+            if [[ "$(bios_detected_profile)" == "dxp8800" && ! -r "$candidate/dxp8800.so" ]]; then continue; fi
             if [[ "$(bios_detected_profile)" == "dxp8800pro" && ! -r "$candidate/dxp8800pro.so" ]]; then continue; fi
             if [[ "$(bios_detected_profile)" == "dxp4800gt" && ! -r "$candidate/dxp4800gt.so" ]]; then continue; fi
             if [[ "$(bios_detected_profile)" == "idx6012" && ! -r "$candidate/idx6012.so" ]]; then continue; fi
@@ -260,6 +262,7 @@ bios_fan_curve_stock_profile_for_model() {
         dxp6800) echo "stock-6800" ;;
         dxp6800pro) echo "stock-6800pro" ;;
         dxp6800plus) echo "stock-6800plus" ;;
+        dxp8800) echo "stock-8800" ;;
         dxp8800pro) echo "stock-8800pro" ;;
         idx6012) echo "stock-idx6012-compat" ;;
         dxp4800gt) echo "stock-4800gt" ;;
@@ -1051,7 +1054,7 @@ bios_read_status() {
     BIOS_DIRECT_FAN_FALLBACK=false
 
     if ! bios_supported_model; then
-        BIOS_LAST_ERROR="BIOS 控制支持 DXP2800 EM26、DX4600 / DX4600+ / DX4600 Pro、DXP4800、DXP4800 Plus / Pro、DXP4800S、DXP480T Plus 与 DXP6800 / Plus / Pro、DXP8800 Pro、DXP4800 GT"
+        BIOS_LAST_ERROR="BIOS 控制支持 DXP2800 EM26、DX4600 / DX4600+ / DX4600 Pro、DXP4800、DXP4800 Plus / Pro、DXP4800S、DXP480T Plus 与 DXP6800 / Plus / Pro、DXP8800 / Pro、DXP4800 GT"
         return 0
     fi
     BIOS_SUPPORTED=true
@@ -1073,7 +1076,7 @@ bios_read_status() {
         BIOS_CPU_FAN_PRESENT=false
         BIOS_PWM_READABLE=true
         BIOS_WRITE_CONFIRMATION_REQUIRED=true
-    elif [[ "$BIOS_MODEL" == "dxp6800" || "$BIOS_MODEL" == "dxp6800pro" || "$BIOS_MODEL" == "dxp6800plus" || "$BIOS_MODEL" == "dxp8800pro" ]]; then
+    elif [[ "$BIOS_MODEL" == "dxp6800" || "$BIOS_MODEL" == "dxp6800pro" || "$BIOS_MODEL" == "dxp6800plus" || "$BIOS_MODEL" == "dxp8800" || "$BIOS_MODEL" == "dxp8800pro" ]]; then
         BIOS_EXPERIMENTAL=true
     fi
     bios_write_confirmation_required && BIOS_WRITE_CONFIRMATION_REQUIRED=true
@@ -1116,7 +1119,7 @@ bios_set_fan() {
     # ugreenctl still requires exact DMI, chip-ID and owner checks.
     local -a args=(--force --apply)
     BIOS_LAST_ERROR=""
-    bios_supported_model || { BIOS_LAST_ERROR="BIOS 控制支持 DXP2800 EM26、DX4600 / DX4600+ / DX4600 Pro、DXP4800、DXP4800 Plus / Pro、DXP4800S、DXP480T Plus 与 DXP6800 / Plus / Pro、DXP8800 Pro、DXP4800 GT"; return 1; }
+    bios_supported_model || { BIOS_LAST_ERROR="BIOS 控制支持 DXP2800 EM26、DX4600 / DX4600+ / DX4600 Pro、DXP4800、DXP4800 Plus / Pro、DXP4800S、DXP480T Plus 与 DXP6800 / Plus / Pro、DXP8800 / Pro、DXP4800 GT"; return 1; }
     model=$(bios_detected_profile)
     case "$model" in
         idx6012)
@@ -1137,13 +1140,13 @@ bios_set_fan() {
                 return 1
             }
             ;;
-        dxp6800|dxp6800pro|dxp6800plus|dxp8800pro)
+        dxp6800|dxp6800pro|dxp6800plus|dxp8800|dxp8800pro)
             [[ "$pwm" =~ ^[0-9]+$ ]] && (( pwm >= 40 && pwm <= 255 )) || {
-                BIOS_LAST_ERROR="DXP6800 / Plus / Pro、DXP8800 Pro PWM 必须在 40 到 255 之间"
+                BIOS_LAST_ERROR="DXP6800 / Plus / Pro、DXP8800 / Pro PWM 必须在 40 到 255 之间"
                 return 1
             }
             [[ "$channel" == "cpu" || "$channel" == "sys" ]] || {
-                BIOS_LAST_ERROR="DXP6800 / Plus / Pro、DXP8800 Pro 仅支持 CPU 或成对系统风扇写入"
+                BIOS_LAST_ERROR="DXP6800 / Plus / Pro、DXP8800 / Pro 仅支持 CPU 或成对系统风扇写入"
                 return 1
             }
             ;;
@@ -1171,7 +1174,7 @@ bios_set_fan() {
     if ! output=$(bios_cli "${args[@]}" fan set "$channel" "$pwm" 2>&1); then
         bios_set_error_from_output "$output" "设置风扇 PWM 失败"
         _bios_log_error "bios.fan_set_failed" "$BIOS_LAST_ERROR" \
-        "model=$model" "channel=$channel" "pwm=$pwm" "forced=$([[ "$model" == "dxp2800" || "$model" == "dx4600" || "$model" == "dxp4800" || "$model" == "dxp4800s" || "$model" == "dxp6800" || "$model" == "dxp6800pro" || "$model" == "dxp6800plus" || "$model" == "dxp8800pro" ]] && echo true || echo false)" \
+        "model=$model" "channel=$channel" "pwm=$pwm" "forced=$([[ "$model" == "dxp2800" || "$model" == "dx4600" || "$model" == "dxp4800" || "$model" == "dxp4800s" || "$model" == "dxp6800" || "$model" == "dxp6800pro" || "$model" == "dxp6800plus" || "$model" == "dxp8800" || "$model" == "dxp8800pro" ]] && echo true || echo false)" \
             "output=$output"
         return 1
     fi
@@ -1205,7 +1208,7 @@ bios_set_startup() {
     # DXP4800 Plus / Pro use the firmware-recovered IT8613 AC-recovery
     # path too.  Keep the app adapter aligned with ugreenctl: every
     # protected startup-policy write carries both explicit write guards.
-    [[ "$model" == "dxp2800" || "$model" == "dx4600" || "$model" == "dxp4800" || "$model" == "dxp4800_plus" || "$model" == "dxp4800_pro" || "$model" == "dxp4800s" || "$model" == "dxp6800" || "$model" == "dxp6800pro" || "$model" == "dxp6800plus" || "$model" == "dxp8800pro" || "$model" == "dxp4800gt" ]] && args=(--force --apply)
+    [[ "$model" == "dxp2800" || "$model" == "dx4600" || "$model" == "dxp4800" || "$model" == "dxp4800_plus" || "$model" == "dxp4800_pro" || "$model" == "dxp4800s" || "$model" == "dxp6800" || "$model" == "dxp6800pro" || "$model" == "dxp6800plus" || "$model" == "dxp8800" || "$model" == "dxp8800pro" || "$model" == "dxp4800gt" ]] && args=(--force --apply)
     if [[ "$model" == "dxp4800gt" || "$model" == idx6012 ]]; then
         args=(--force --apply)
         [[ "$policy" == "on" || "$policy" == "off" ]] || { BIOS_LAST_ERROR="当前机型不支持恢复断电前状态"; return 1; }
@@ -1225,7 +1228,7 @@ bios_set_startup() {
     [[ "$model" == "dxp4800gt" ]] && result_message="来电启动命令已发送；持久化策略无法回读"
     _bios_log_info "bios.startup_set" "$result_message" \
         "model=$model" "policy=$policy" "upstream_policy=$upstream_policy" \
-        "forced=$([[ "$model" == "dxp2800" || "$model" == "dx4600" || "$model" == "dxp4800" || "$model" == "dxp4800_plus" || "$model" == "dxp4800_pro" || "$model" == "dxp4800s" || "$model" == "dxp6800" || "$model" == "dxp6800pro" || "$model" == "dxp6800plus" || "$model" == "dxp8800pro" || "$model" == "dxp4800gt" ]] && echo true || echo false)"
+        "forced=$([[ "$model" == "dxp2800" || "$model" == "dx4600" || "$model" == "dxp4800" || "$model" == "dxp4800_plus" || "$model" == "dxp4800_pro" || "$model" == "dxp4800s" || "$model" == "dxp6800" || "$model" == "dxp6800pro" || "$model" == "dxp6800plus" || "$model" == "dxp8800" || "$model" == "dxp8800pro" || "$model" == "dxp4800gt" ]] && echo true || echo false)"
 }
 
 # The upstream command writes and verifies live registers, not BIOS NVRAM.

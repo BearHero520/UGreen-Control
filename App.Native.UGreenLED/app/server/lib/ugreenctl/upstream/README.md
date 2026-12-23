@@ -88,6 +88,8 @@ not a promise that an untested firmware upgrade has the same behavior.
 | DXP6800 Plus (`dxp6800plus`) | UGOS Pro `1.20.0.0142` | CPU/paired-system fans, AC recovery, WOL, scheduled wake | Physical validation was reported by the user; detailed scope is unavailable. Guarded writes still require `--force --apply`; actual wake remains unverified. |
 | DXP6800 (`dxp6800`) | UGOS Pro `1.20.0.0142` | CPU/paired-system fans, AC recovery; independent built-in WOL/RTC commands | Firmware-reversed; physical validation pending. `stock-6800` adopts Pro parameters; the factory curve is unknown. Writes require `--force --apply`. |
 | DXP2800 EM26 (`dxp2800`) | UGOS Pro 1.20.0.0142, exact `EM_DXP2800_V1.0.26` | Single sys fan PWM/RPM, AC recovery, custom curves; built-in explicit WOL/RTC | Firmware-reversed, physical validation pending; PWM 40..255, `--force --apply`. [Evidence](docs/DXP2800_EM26_SUPPORT.md). |
+| DXP8800 (`dxp8800`) | UGOS Pro `1.20.0.0142` | CPU/paired-system fans, AC recovery, `stock-8800` / custom curves; built-in explicit WOL/RTC | Firmware-reversed; physical validation pending. `stock-8800` uses recovered 1.17 `dxp8800.conf` defaults. Writes require `--force --apply`. [Evidence](docs/DXP8800_SUPPORT.zh-CN.md). |
+| DXP8800 Pro (`dxp8800pro`) | UGOS Pro `1.20.0.0142` | CPU/paired-system fans, AC recovery, `stock-8800pro` / custom curves; built-in explicit WOL/RTC | Firmware-reversed; physical validation pending. `stock-8800pro` uses recovered 1.17 `dxp8800.conf` defaults. Writes require `--force --apply`. [Evidence](docs/DXP8800_PRO_AUDIT.zh-CN.md). |
 | DXP8800 Plus | Model records | Model detection | Fan/power plugin remains a placeholder. |
 
 Fan/power writes require exact DMI matching. LED commands use their own

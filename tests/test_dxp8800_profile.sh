@@ -8,8 +8,12 @@ for model in 'DXP8800' 'DXP8800 Plus' 'DXP8800 Pro' 'DXP8800 Ultra'; do
     [[ $(hardware_profile_key) == dxp8800 ]]
     [[ $(hardware_profile_display_name) == "UGREEN $model" ]]
     [[ $(hardware_disk_count) == 8 ]]
-    # Only the exact Pro DMI is authorized by the new independent plugin.
-    if [[ "$model" == 'DXP8800 Pro' ]]; then
+    # Only exact DXP8800 and DXP8800 Pro DMI strings have independent plugins.
+    if [[ "$model" == 'DXP8800' ]]; then
+        bios_supported_model
+        [[ $(bios_detected_profile) == dxp8800 ]]
+        [[ $(bios_fan_curve_stock_profile_for_model) == stock-8800 ]]
+    elif [[ "$model" == 'DXP8800 Pro' ]]; then
         bios_supported_model
         [[ $(bios_detected_profile) == dxp8800pro ]]
         [[ $(bios_fan_curve_stock_profile_for_model) == stock-8800pro ]]

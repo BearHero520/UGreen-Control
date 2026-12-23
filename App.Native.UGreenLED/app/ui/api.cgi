@@ -606,7 +606,7 @@ bios_write_risk_acknowledgement_value() {
     profile=$(bios_detected_profile)
     token=$(bios_write_confirmation_token)
     case "$profile" in
-        idx6012|dxp2800|dx4600|dxp4800|dxp4800_plus|dxp4800_pro|dxp4800s|dxp480t_plus|dxp6800pro|dxp6800|dxp8800pro|dxp4800gt|dxp6800plus) ;;
+        idx6012|dxp2800|dx4600|dxp4800|dxp4800_plus|dxp4800_pro|dxp4800s|dxp480t_plus|dxp6800pro|dxp6800|dxp8800|dxp8800pro|dxp4800gt|dxp6800plus) ;;
         *) return 1 ;;
     esac
     [[ -n "$token" ]] || return 1
@@ -1027,7 +1027,7 @@ case "$API_PATH" in
         elif ugreen_priv_should_proxy; then
             ugreen_priv_call bios_fan "channel=$channel" "pwm=$pwm" "confirm=$(query_value confirm)"
         elif ! bios_write_confirmation_valid; then
-            if [[ "$(bios_detected_profile)" == "dxp2800" || "$(bios_detected_profile)" == "dx4600" || "$(bios_detected_profile)" == "dxp4800" || "$(bios_detected_profile)" == "dxp4800s" || "$(bios_detected_profile)" == "dxp6800" || "$(bios_detected_profile)" == "dxp6800pro" || "$(bios_detected_profile)" == "dxp8800pro" ]]; then
+            if [[ "$(bios_detected_profile)" == "dxp2800" || "$(bios_detected_profile)" == "dx4600" || "$(bios_detected_profile)" == "dxp4800" || "$(bios_detected_profile)" == "dxp4800s" || "$(bios_detected_profile)" == "dxp6800" || "$(bios_detected_profile)" == "dxp6800pro" || "$(bios_detected_profile)" == "dxp8800" || "$(bios_detected_profile)" == "dxp8800pro" ]]; then
                 echo '{"ok":false,"error":"固件逆向风扇写入需要先确认风险"}'
             else
                 echo '{"ok":false,"error":"直控风扇写入需要先确认 IT8613 直控风险"}'

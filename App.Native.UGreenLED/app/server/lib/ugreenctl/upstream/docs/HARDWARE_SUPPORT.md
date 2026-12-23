@@ -231,6 +231,18 @@ Exact DMI `DXP6800 Plus` has an independent firmware-reversed plugin from UGOS P
 
 Exact DMI `DXP6800` has an independent firmware-reversed IT8613 plugin for CPU PWM, paired system PWM, three tachometers and AC recovery. hwmon takes priority; guarded direct fallback is allowed only on ENODEV. Writes require `--force --apply`, PWM 40..255. Custom software curves and the user-selected `stock-6800` Pro-parameter compatibility preset are available; the original factory curve and physical validation remain unknown. See [evidence](DXP6800_SUPPORT.zh-CN.md).
 
+## DXP8800
+
+The exact `DXP8800` DMI uses `dxp8800.so` (reverse-engineered).
+CPU PWM and the paired system PWM, three RPM readings, AC recovery
+(on/off/restore), and guarded software temperature curves are implemented.
+The independent register evidence is from UGOS 1.20.0.0142 (`ug_it86x-cpufan.ko`
+seven-byte `"DXP8800"` branch); `stock-8800` uses the recovered UGOS 1.17
+`dxp8800.conf` defaults. All existing owner, locking, chip identity, PWM
+40..255 and readback guards apply. Other 8800 variants are not aliases.
+Physical validation remains pending.
+See [DXP8800 evidence and support](DXP8800_SUPPORT.zh-CN.md).
+
 ## DXP8800 Pro
 
 The exact `DXP8800 Pro` DMI uses `dxp8800pro.so` (reverse-engineered).
@@ -239,7 +251,8 @@ CPU PWM and the paired system PWM, three RPM readings, AC recovery
 The independent register evidence is from UGOS 1.20.0.0142;
 `stock-8800pro` uses the recovered UGOS 1.17 `dxp8800.conf` defaults.
 All existing owner, locking, chip identity, PWM 40..255 and readback guards apply.
-Other 8800 variants are not aliases. Physical validation remains pending.
+Other 8800 variants are not aliases; exact `DXP8800` uses its own `dxp8800.so` plugin.
+Physical validation remains pending.
 See [DXP8800 Pro evidence and audit](DXP8800_PRO_AUDIT.zh-CN.md).
 
 DXP4800 GT follow-up: an experimental EC plugin now exists (`ec/it55_dxp4800gt.c`).

@@ -1686,6 +1686,57 @@
       ]
     },
     {
+      "id": "dxp8800",
+      "plugin": "dxp8800.so",
+      "marketing_names": [
+        "UGREEN DXP8800"
+      ],
+      "dmi_product_names": [
+        "DXP8800"
+      ],
+      "support_level": "reverse-engineered",
+      "write_requirements": [
+        "exact DMI product name DXP8800",
+        "--force experimental acknowledgement",
+        "--apply",
+        "IT8613 identity check",
+        "vendor /proc/it86 driver must be inactive",
+        "manual fan PWM 40-255"
+      ],
+      "controller": {
+        "transport": "Linux hwmon with guarded direct Super I/O fallback",
+        "chip": "ITE IT8613",
+        "chip_id": "0x8613",
+        "hwmon_name": "it8613"
+      },
+      "capabilities": {
+        "fan_rpm": "reverse-engineered",
+        "fan_cpu_pwm_write": "reverse-engineered",
+        "fan_system_pair_pwm_write": "reverse-engineered",
+        "fan_system_individual_write": "blocked",
+        "fan_pwm_readback": "reverse-engineered",
+        "fan_automatic_service": "software-curve-1.17-recovered",
+        "fan_stop": "blocked",
+        "led": "not-implemented",
+        "power_recovery": "reverse-engineered",
+        "wake_on_lan": "explicit-interface-only",
+        "rtc_scheduled_wake": "reverse-engineered"
+      },
+      "known_conflicts": [
+        "The vendor /proc/it86 interface or ug_it86x_cpufan module must not access the controller concurrently.",
+        "The generic it87 driver may remain loaded while its name=it8613 hwmon node is used; it must be unloaded before direct fallback."
+      ],
+      "evidence": [
+        {
+          "firmware": "UGOS Pro 1.20.0.0142, kernel 6.18.15",
+          "input_sha256": "73862c9c619f3e8b2279252326654f4915234dc8f437a71eb9a0067a724062c5",
+          "module_sha256": "dbecee7bcd4920fdc685a3162e7b7402ac12ee0994e7a87f43d1ce08da87ed4b",
+          "method": "Exact DXP8800 stock routing and seven-byte module branch; docs/DXP8800_SUPPORT.zh-CN.md",
+          "scope": "CPU and paired system PWM, three tachometers, AC recovery. Curve from 1.17 dxp8800.conf. No physical validation."
+        }
+      ]
+    },
+    {
       "id": "dxp8800pro",
       "plugin": "dxp8800pro.so",
       "marketing_names": [

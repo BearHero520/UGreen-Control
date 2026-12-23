@@ -77,6 +77,8 @@ ARM64 使用文件名和目录名中的 `aarch64` 版本。每包包含四个程
 | DXP6800 Plus (`dxp6800plus`) | UGOS Pro `1.20.0.0142` | CPU/成对系统风扇、来电恢复、WOL、计划唤醒 | 用户报告已验证，但详细范围未知；写入仍需 `--force --apply`，实际唤醒尚未验证。 |
 | DXP6800 (`dxp6800`) | UGOS Pro `1.20.0.0142` | CPU/成对系统风扇、来电恢复；独立内置 WOL/RTC 命令 | 已按固件实现，实机验证待补；`stock-6800` 采用 Pro 参数，原厂曲线未知。写入需 `--force --apply`。 |
 | DXP2800 EM26 (`dxp2800`) | UGOS Pro 1.20.0.0142；精确 `EM_DXP2800_V1.0.26` | 单系统风扇调速/转速、来电恢复、自定义温控；独立 WOL/RTC | 已按固件实现；实机验证待补；PWM 40..255，写入需 `--force --apply`。[证据](docs/DXP2800_EM26_SUPPORT.md)。 |
+| DXP8800 (`dxp8800`) | UGOS Pro `1.20.0.0142` | CPU/成对系统风扇、来电恢复、`stock-8800` / 自定义温控；独立 WOL/RTC | 已按固件实现，实机验证待补；`stock-8800` 使用已恢复的 1.17 `dxp8800.conf` 默认点；写入需 `--force --apply`。[证据](docs/DXP8800_SUPPORT.zh-CN.md)。 |
+| DXP8800 Pro (`dxp8800pro`) | UGOS Pro `1.20.0.0142` | CPU/成对系统风扇、来电恢复、`stock-8800pro` / 自定义温控；独立 WOL/RTC | 已按固件实现，实机验证待补；`stock-8800pro` 使用已恢复的 1.17 `dxp8800.conf` 默认点；写入需 `--force --apply`。[证据](docs/DXP8800_PRO_AUDIT.zh-CN.md)。 |
 | DXP8800 Plus | 机型记录 | 型号识别 | 风扇/电源插件仍为占位。 |
 
 风扇/电源写入要求精确 DMI；ARM 灯光使用经固件证实的精确设备树型号、

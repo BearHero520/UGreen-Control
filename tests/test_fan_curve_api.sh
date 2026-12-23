@@ -20,7 +20,7 @@ level=off
 [fan_curve]
 enabled=false
 EOF
-for model in idx6012 dxp2800 dx4600 dxp4800 dxp4800plus dxp4800s dxp480tplus dxp6800pro dxp6800plus dxp6800 dxp8800pro; do : > "$PLUGINS/$model.so"; done
+for model in idx6012 dxp2800 dx4600 dxp4800 dxp4800plus dxp4800s dxp480tplus dxp6800pro dxp6800plus dxp6800 dxp8800 dxp8800pro; do : > "$PLUGINS/$model.so"; done
 cat > "$BIN" <<'EOF'
 #!/bin/sh
 printf 'CALL' >> "$UGREENCTL_CALLS"
@@ -155,6 +155,17 @@ assert_contains "$json" '"ok":true'
 json=$(request /bios/fan-curve 'action=start&mode=stock-4800&confirm=firmware-reversed' POST)
 assert_contains "$json" '"ok":false'
 unset UGREEN_PRODUCT_VERSION
+
+export UGREEN_PRODUCT_NAME="DXP8800"
+json=$(request /bios/fan-curve 'action=start&mode=stock-8800pro&confirm=firmware-reversed&require_storage=false' POST)
+assert_contains "$json" '"ok":false'
+assert_contains "$json" '必须与检测到的精确机型匹配'
+json=$(request /bios/fan-curve 'action=start&mode=stock-8800&confirm=firmware-reversed&require_storage=false' POST)
+assert_contains "$json" '"ok":true'
+assert_contains "$json" '"available":true,"profile":"stock-8800"'
+[[ "$(sed -n 's/^profile=//p' "$CONFIG")" == stock-8800 ]] || fail 'DXP8800 must use its own stock profile'
+json=$(request /bios/fan-curve 'action=stop' POST)
+assert_contains "$json" '"ok":true'
 
 export UGREEN_PRODUCT_NAME="DXP8800 Pro"
 json=$(request /bios/fan-curve 'action=start&mode=stock-8800pro&confirm=firmware-reversed&require_storage=false' POST)

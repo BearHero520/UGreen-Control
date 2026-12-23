@@ -343,7 +343,7 @@ export function BiosPage({
             <span className="el-tag is-info">非适用机型</span>
           </div>
           <p className="pro-help">
-            此入口支持 DXP2800 EM26 风扇，以及已验证映射的 DXP4800 系列、DXP480T Plus、DXP6800 / Plus / Pro 与 DXP8800 Pro 开放。当前机型不会执行 BIOS 写入。
+            此入口支持 DXP2800 EM26 风扇，以及已验证映射的 DXP4800 系列、DXP480T Plus、DXP6800 / Plus / Pro 与 DXP8800 / Pro 开放。当前机型不会执行 BIOS 写入。
           </p>
         </article>
       </section>
